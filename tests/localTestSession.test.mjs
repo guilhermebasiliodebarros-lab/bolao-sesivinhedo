@@ -82,6 +82,22 @@ test('two basketball games and volleyball points and sets stay independent in th
   assert.equal(game('teste-volei-2').liveScoreA, 0)
 })
 
+test('local forced closure handles inconsistent volleyball partials, keeps an audit and hides only that fixture', async () => {
+  const { session, game } = setup()
+  const id = 'teste-volei-1', other = structuredClone(game('teste-volei-2'))
+  const partials = [{ a: 6, b: 15 }, { a: 4, b: 15 }, { a: 6, b: 15 }]
+  await session.api.updateLiveScore({ gameId: id, placarA: 1, placarB: 2, setScores: partials, expectedScoreRevision: game(id).scoreRevision })
+  const input = { gameId: id, placarA: 1, placarB: 2, expectedScoreRevision: game(id).scoreRevision }
+  await assert.rejects(session.api.finalizeGame(input), /não correspondem/)
+  await session.api.finalizeGame({ ...input, force: true, forceReason: 'Comissão confirmou o resultado' })
+  assert.equal(game(id).status, 'finalizado')
+  assert.equal(game(id).hideFromScoreboard, true)
+  assert.equal(game(id).clock.runningSince, null)
+  assert.deepEqual(game(id).forcedClosure.before.setScores, partials)
+  assert.deepEqual(game(id).setScores, [])
+  assert.deepEqual(game('teste-volei-2'), other)
+})
+
 test('local presence removes absent goal authors and finalizing a fixture never affects another match', async () => {
   const { session, game, score } = setup()
   const report = await session.api.loadMatchReport(game())

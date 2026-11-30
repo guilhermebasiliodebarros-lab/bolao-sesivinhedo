@@ -47,7 +47,7 @@ import { canEditPrediction, predictionsLockedByMatch } from '../utils/prediction
 import { calendarCandidate, calendarConflictSignature, calendarConflicts, calendarFingerprint } from '../utils/visualSchedule.js'
 import { buildDelayImpact, delayPlanFingerprint, delayScheduleFingerprint } from '../utils/scheduleDelay.js'
 import { deletionFingerprint, validateDeletionSelection } from '../utils/bulkGameDeletion.js'
-import { getSportProfile, normalizeMatchDetails, normalizeSetScores, validateFinalSets, validateSportScores } from '../utils/sportRules.js'
+import { finalSetScores, getSportProfile, normalizeMatchDetails, normalizeSetScores, validateSportScores } from '../utils/sportRules.js'
 import { APPROVAL_STATUS, isApprovedParticipant, isRegistrationReviewer, registrationApprovalStatus } from '../utils/registrationApproval.js'
 import { compareRankingScores } from '../utils/rankingPresentation.js'
 import { buildScheduleChange, mergeReadNoticeIds, normalizeScheduleNotice } from '../utils/scheduleNotices.js'
@@ -290,6 +290,8 @@ export function normalizeGame(id, data = {}) {
     period: data.period || null,
     scoreRevision: Number(data.scoreRevision) || 0,
     currentSet: data.currentSet || null,
+    hideFromScoreboard: Boolean(data.hideFromScoreboard),
+    forcedClosure: data.forcedClosure || null,
     liveEvents: Array.isArray(data.liveEvents) ? data.liveEvents : [],
     publicCardEvents: Array.isArray(data.publicCardEvents) ? data.publicCardEvents : [],
     scorerStats: Array.isArray(data.scorerStats) ? data.scorerStats : [],
@@ -1554,6 +1556,7 @@ export async function reopenGame(gameId) {
       status: predictionsLocked ? GAME_STATUS.CLOSED : GAME_STATUS.OPEN,
       predictionsLocked,
       liveStatus: MATCH_STATE.SCHEDULED,
+      hideFromScoreboard: false,
       liveScoreA: 0,
       liveScoreB: 0,
       setScores: [],
@@ -1653,7 +1656,7 @@ async function startSelectedGames(gameIds, submissions, requirePrepared) {
     transaction.set(guardRef, { gameIds: [...active.map((item) => item.id), ...idsToStart], updatedAt: serverTimestamp() })
     for (const { game, attendance, fields, profile } of prepared) {
       transaction.set(doc(firestore, 'games', game.id, 'documents', 'attendance'), attendance)
-      transaction.update(doc(firestore, 'games', game.id), { ...fields, ...profile, status: GAME_STATUS.CLOSED, liveStatus: MATCH_STATE.LIVE, predictionsLocked: true,
+      transaction.update(doc(firestore, 'games', game.id), { ...fields, ...profile, status: GAME_STATUS.CLOSED, liveStatus: MATCH_STATE.LIVE, predictionsLocked: true, hideFromScoreboard: false,
         liveScoreA: game.startedAt ? game.liveScoreA : 0, liveScoreB: game.startedAt ? game.liveScoreB : 0,
         setScores: game.startedAt ? game.setScores : [], tieBreak: game.startedAt ? game.tieBreak : null, startedAt: game.startedAt || serverTimestamp(), endedAt: null,
         clock: { elapsedMs: game.startedAt ? matchClockValue(game, new Date()).elapsedMs : 0, runningSince: game.period?.phase === 'interval' ? null : serverTimestamp(), revision: clockRevision(game) + 1 },
@@ -1836,9 +1839,14 @@ async function advanceGroupQualifiers(firestore, game) {
   if (updates) await batch.commit()
 }
 
-export async function finalizeGame({ gameId, placarA, placarB, user, setScores, tieBreak, expectedScoreRevision }) {
+export async function finalizeGame({ gameId, placarA, placarB, user, setScores, tieBreak, expectedScoreRevision, force = false, forceReason = '' }) {
+  const reason = String(forceReason).trim()
+  if (force && (reason.length < 3 || reason.length > 300)) throw new Error('Informe o motivo do encerramento forçado, com 3 a 300 caracteres.')
+  if (force && expectedScoreRevision == null) throw new Error('Confira o placar atual antes de forçar o encerramento.')
   const firestore = ensureDb()
   const gameRef = doc(firestore, 'games', gameId)
+  const closureRef = force ? doc(collection(firestore, 'games', gameId, 'events')) : null
+  const selectionRef = force ? doc(firestore, 'broadcastSettings', 'scoreboard') : null
   const progressionRefs = await loadProgressionRefs(firestore, gameId)
   const { game, finalA, finalB, decider } = await runTransaction(firestore, async (transaction) => {
     const snapshot = await transaction.get(gameRef)
@@ -1846,21 +1854,38 @@ export async function finalizeGame({ gameId, placarA, placarB, user, setScores, 
     const current = normalizeGame(snapshot.id, snapshot.data())
     if (getMatchCondition(current) !== 'normal') throw new Error('Use Situação da partida para tratar adiamento, cancelamento ou W.O.')
     if (current.status === GAME_STATUS.OPEN) throw new Error('Inicie a partida ou encerre os palpites antes de finalizar.')
+    if (force && getMatchState(current) !== MATCH_STATE.LIVE) throw new Error('O encerramento forçado só está disponível para uma partida ao vivo.')
     if (expectedScoreRevision != null && expectedScoreRevision !== scoreRevision(current)) throw new Error('O placar mudou. Confira o placar atual antes de encerrar.')
-    if (current.currentSet?.a || current.currentSet?.b) throw new Error('Encerre o set em andamento antes de finalizar a partida.')
+    if (!force && (current.currentSet?.a || current.currentSet?.b)) throw new Error('Encerre o set em andamento antes de finalizar a partida.')
     const profile = await matchProfile(transaction, firestore, snapshot.data())
     await readProgressionGames(transaction, progressionRefs)
+    const selected = force ? await transaction.get(selectionRef) : null
     const [finalA, finalB] = validateSportScores(profile, placarA, placarB, { final: true })
-    const partials = normalizeSetScores(setScores ?? current.setScores)
-    validateFinalSets(profile, finalA, finalB, partials)
+    const partials = finalSetScores(profile, finalA, finalB, setScores ?? current.setScores, { force })
     const decider = normalizeTieBreak({ ...current, ...profile }, tieBreak === undefined ? current.tieBreak : tieBreak, finalA, finalB, { final: true })
     const recordedA = getMatchState(current) === MATCH_STATE.FINISHED ? current.placarA : current.liveScoreA
     const recordedB = getMatchState(current) === MATCH_STATE.FINISHED ? current.placarB : current.liveScoreB
-    const manualChange = recordedA !== finalA || recordedB !== finalB || JSON.stringify(partials) !== JSON.stringify(current.setScores)
+    const scoreChanged = recordedA !== finalA || recordedB !== finalB
+    const partialsChanged = JSON.stringify(partials) !== JSON.stringify(current.setScores)
+    const actor = user?.uid || auth?.currentUser?.uid || null
+    if (force) {
+      transaction.set(closureRef, { type: 'forced-closure', reason, before: snapshot.data(), finalScore: { a: finalA, b: finalB }, createdAt: serverTimestamp(), createdBy: actor })
+      if (selected.exists()) {
+        const selection = normalizeScoreboardSelection(selected.data())
+        if (selection.gameIds.includes(gameId)) {
+          const gameIds = selection.gameIds.filter((id) => id !== gameId)
+          transaction.update(selectionRef, { gameIds, mode: selection.mode === 'manual' && !gameIds.length ? 'standby' : selection.mode, revision: selection.revision + 1, updatedAt: serverTimestamp() })
+        }
+      }
+    }
     transaction.update(gameRef, {
       ...profile,
-      ...(manualChange ? { liveEvents: [], scorerStats: [], eventsAdjusted: true } : {}),
+      ...(scoreChanged || (!force && partialsChanged) ? { liveEvents: [], scorerStats: [] } : {}),
+      ...(scoreChanged || partialsChanged || force ? { eventsAdjusted: true } : {}),
       setScores: partials,
+      currentSet: { a: 0, b: 0 },
+      hideFromScoreboard: force,
+      ...(force ? { forcedClosure: { reason, by: actor, at: serverTimestamp(), eventId: closureRef.id } } : {}),
       tieBreak: decider,
       placarA: finalA,
       placarB: finalB,
@@ -1872,7 +1897,8 @@ export async function finalizeGame({ gameId, placarA, placarB, user, setScores, 
       endedAt: serverTimestamp(),
       clock: stoppedMatchClock(current, new Date()),
       status: GAME_STATUS.FINISHED,
-      finalizadoPor: user?.uid || null,
+      predictionsLocked: true,
+      finalizadoPor: actor,
       updatedAt: serverTimestamp(),
     })
     return { game: current, finalA, finalB, decider }

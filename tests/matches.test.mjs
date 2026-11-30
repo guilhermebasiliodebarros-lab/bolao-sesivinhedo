@@ -1366,6 +1366,52 @@ test('chess half points and volleyball set partials survive the live/final lifec
   assert.equal(game('volley').setScores.length, 3)
 })
 
+test('forced volleyball closure publishes 3A winning 2 to 1, preserves the audit and removes only this game from TV', async () => {
+  const before = { ...original, esporteNome: 'Vôlei', scoringMode: 'sets', status: 'encerrado', liveStatus: 'live', timeA: '2º B', timeB: '3º A',
+    liveScoreA: 1, liveScoreB: 2, currentSet: { a: 0, b: 0 }, scoreRevision: 91,
+    setScores: [{ a: 6, b: 15 }, { a: 4, b: 15 }, { a: 6, b: 15 }],
+    clock: { elapsedMs: 5000, runningSince: null, revision: 3 }, liveEvents: [{ id: 'previous-point', kind: 'point' }], scorerStats: [{ id: 'student', points: 3 }] }
+  documents.set('games/one', structuredClone(before))
+  documents.set('broadcastSettings/scoreboard', { gameIds: ['one', 'other'], mode: 'manual', revision: 4 })
+  const input = { gameId: 'one', placarA: 1, placarB: 2, expectedScoreRevision: 91, force: true, forceReason: 'Resultado confirmado pela comissão', user: { uid: 'support' } }
+  await assert.rejects(finalizeGame({ ...input, force: false }), /não correspondem/)
+  await assert.rejects(finalizeGame({ ...input, expectedScoreRevision: 90 }), /placar mudou/)
+  await assert.rejects(finalizeGame({ ...input, placarB: 1 }), /vencer 2/)
+  await finalizeGame(input)
+  assert.equal(getMatchState(game()), MATCH_STATE.FINISHED)
+  assert.deepEqual(getMatchScore(game()), [1, 2])
+  assert.deepEqual(game().setScores, [])
+  assert.equal(game().hideFromScoreboard, true)
+  assert.equal(game().clock.runningSince, null)
+  assert.equal(game().scoreRevision, 92)
+  assert.deepEqual(game().liveEvents, before.liveEvents)
+  assert.deepEqual(game().scorerStats, before.scorerStats)
+  assert.equal(documents.get('games/one').finalizadoPor, 'support')
+  const audit = [...documents.values()].find((entry) => entry.type === 'forced-closure')
+  assert.deepEqual(audit.before, before)
+  assert.deepEqual(audit.finalScore, { a: 1, b: 2 })
+  assert.equal(audit.createdBy, 'support')
+  assert.deepEqual(documents.get('broadcastSettings/scoreboard').gameIds, ['other'])
+  assert.equal(documents.get('broadcastSettings/scoreboard').mode, 'manual')
+  assert.equal(documents.get('broadcastSettings/scoreboard').revision, 5)
+  await assert.rejects(finalizeGame({ ...input, expectedScoreRevision: 92 }), /ao vivo/)
+  await reopenGame('one')
+  assert.equal(game().hideFromScoreboard, false)
+})
+
+test('forced closure stops an unfinished set and requires a reviewed score and reason', async () => {
+  documents.set('games/one', { ...original, esporteNome: 'Vôlei', scoringMode: 'sets', status: 'encerrado', liveStatus: 'live', liveScoreA: 2, liveScoreB: 1, currentSet: { a: 7, b: 7 }, setScores: [], scoreRevision: 5 })
+  documents.set('broadcastSettings/scoreboard', { gameIds: ['one'], mode: 'manual', revision: 1 })
+  const input = { gameId: 'one', placarA: 2, placarB: 1, expectedScoreRevision: 5, force: true, forceReason: 'Fim confirmado' }
+  await assert.rejects(finalizeGame({ ...input, forceReason: '' }), /motivo/)
+  await assert.rejects(finalizeGame({ ...input, expectedScoreRevision: undefined }), /Confira o placar/)
+  await assert.rejects(finalizeGame({ ...input, force: false }), /set em andamento/)
+  await finalizeGame(input)
+  assert.deepEqual(game().currentSet, { a: 0, b: 0 })
+  assert.equal(documents.get('broadcastSettings/scoreboard').mode, 'standby')
+  assert.deepEqual(documents.get('broadcastSettings/scoreboard').gameIds, [])
+})
+
 test('announcements validate public messages and expire automatically by timestamp', async () => {
   await assert.rejects(saveAnnouncement({ text: '' }), /aviso/)
   await assert.rejects(saveAnnouncement({ text: 'Aviso', minutes: -1 }), /validade/)

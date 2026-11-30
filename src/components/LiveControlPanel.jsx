@@ -14,6 +14,7 @@ import { hasConfirmedTeams } from '../utils/attendance.js'
 import PreparedMatches from './PreparedMatches.jsx'
 import { liveStartConflicts } from '../utils/matchStart.js'
 import ScoreboardSelector from './ScoreboardSelector.jsx'
+import ForceFinishGame from './ForceFinishGame.jsx'
 
 export default function LiveControlPanel({ games, conflictGames = games, teams, sports, onFinish, onNavigate, saving, onManage, onStart }) {
   const [sport, setSport] = useState('')
@@ -69,6 +70,7 @@ export default function LiveControlPanel({ games, conflictGames = games, teams, 
             <details className="score-manual-editor"><summary>Correção manual do placar e parciais</summary><p>Alterar o placar manualmente reinicia os lances e autores exibidos na TV.</p><SportScoreInputs game={game} value={scores(game)} disabled={disabled} onChange={(field, value) => update(game, field, value)} /><TieBreakInputs game={game} value={scores(game)} disabled={disabled} onChange={(value) => update(game, 'tieBreak', value)} /><button className="btn btn-outline" type="submit" disabled={disabled || scores(game).expectedScoreRevision !== scoreRevision(game)}>Salvar correção manual</button></details>
             <div className="form-actions"><button className="btn btn-primary" type="button" disabled={disabled || scores(game).expectedScoreRevision !== scoreRevision(game)} onClick={(event) => { if (event.currentTarget.form.reportValidity()) onFinish(game, scores(game)) }}>Encerrar partida</button></div>
           </form>
+          <ForceFinishGame game={game} disabled={disabled} onSaved={(text) => { setFailed(false); setMessage(text) }} />
           <small>Encerrar confirma o placar final e recalcula a classificação do Interclasse.</small>
           <div className="form-actions"><button type="button" className="btn btn-outline btn-small" disabled={disabled} onClick={() => onManage(game, 'condition')}>Situação da partida</button><button type="button" className="btn btn-outline btn-small" disabled={disabled} onClick={() => onManage(game, 'attendance')}>Presença</button><button type="button" className="btn btn-outline btn-small" disabled={disabled} onClick={() => onManage(game, 'report')}>Súmula / PDF</button></div>
         </article>

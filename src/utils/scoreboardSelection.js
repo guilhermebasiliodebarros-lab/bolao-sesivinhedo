@@ -26,7 +26,7 @@ const isLive = (game) => getMatchState(game) === MATCH_STATE.LIVE
 const startTime = (game) => toDate(game.startedAt).getTime() || 0
 
 function selectAutomaticGames(games) {
-  const active = games.filter((game) => !game.deletionPending && game.timeA && game.timeB && !game.seedLabelA && !game.seedLabelB && isLive(game))
+  const active = games.filter((game) => !game.deletionPending && !game.hideFromScoreboard && game.timeA && game.timeB && !game.seedLabelA && !game.seedLabelB && isLive(game))
     .sort((a, b) => startTime(b) - startTime(a) || a.id.localeCompare(b.id))
     .map((game) => ({
       game,
@@ -47,7 +47,7 @@ function selectAutomaticGames(games) {
 export function buildSelectedScoreboard(games, value = {}) {
   const selection = normalizeScoreboardSelection(value)
   const byId = new Map(games.map((game) => [game.id, game]))
-  const selected = selection.gameIds.map((id) => byId.get(id)).filter((game) => game && !game.deletionPending
+  const selected = selection.gameIds.map((id) => byId.get(id)).filter((game) => game && !game.deletionPending && !game.hideFromScoreboard
     && ![MATCH_STATE.POSTPONED, MATCH_STATE.CANCELLED].includes(getMatchState(game)))
   const automatic = selection.mode === 'automatic' ? selectAutomaticGames(games) : []
   // A selection saved before the modes were introduced can still preview a game between live matches.

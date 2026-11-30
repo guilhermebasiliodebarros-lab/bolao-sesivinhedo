@@ -13,6 +13,14 @@ test('standby and malformed selections leave the screen in standby', () => {
   }
 })
 
+test('forced closure leaves neither a live game nor a final result on TV while preserving the other selected game', () => {
+  const hidden = game('forced', { status: 'finalizado', liveStatus: 'finished', placarA: 1, placarB: 2, hideFromScoreboard: true })
+  const other = game('other')
+  const result = buildSelectedScoreboard([hidden, other], { mode: 'manual', gameIds: ['forced', 'other'] })
+  assert.deepEqual(result.games.map((item) => item.id), ['other'])
+  assert.equal(buildSelectedScoreboard([hidden], { mode: 'manual', gameIds: ['forced'] }).kind, 'empty')
+})
+
 test('an existing scheduled preview follows a new live match without waiting for a new selection', () => {
   const before = [game('preview', { liveStatus: 'scheduled' }), game('started', { liveStatus: 'scheduled' })]
   const legacy = { gameIds: ['preview'], revision: 1 }

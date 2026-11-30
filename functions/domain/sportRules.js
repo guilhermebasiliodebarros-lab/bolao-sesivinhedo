@@ -54,8 +54,21 @@ export function normalizeSetScores(value = []) {
 
 export function validateFinalSets(game, a, b, sets) {
   if (getSportProfile(game).scoringMode !== 'sets' || !sets.length) return
-  if (sets.some((set) => set.a === set.b) || sets.filter((set) => set.a > set.b).length !== a || sets.filter((set) => set.b > set.a).length !== b) {
-    throw new Error('As parciais precisam corresponder ao placar final de sets, sem sets empatados.')
+  if (sets.some((set) => set.a === set.b)) throw new Error('Há uma parcial de set empatada. Corrija ou remova a parcial antes de encerrar.')
+  if (sets.filter((set) => set.a > set.b).length !== a || sets.filter((set) => set.b > set.a).length !== b) throw new Error('As parciais não correspondem ao placar final de sets. Revise as parciais ou use Forçar encerramento.')
+}
+
+export function finalSetScores(game, a, b, value = [], { force = false } = {}) {
+  if (getSportProfile(game).scoringMode !== 'sets') return normalizeSetScores(value)
+  try {
+    // An untouched optional row is not a played, tied set.
+    const played = Array.isArray(value) ? value.filter((set) => !(Number(set?.a || 0) === 0 && Number(set?.b || 0) === 0)) : value
+    const sets = normalizeSetScores(played)
+    validateFinalSets(game, a, b, sets)
+    return sets
+  } catch (error) {
+    if (force) return [] // The original partials are retained in the closure audit.
+    throw error
   }
 }
 

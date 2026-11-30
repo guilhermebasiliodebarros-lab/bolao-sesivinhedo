@@ -4,7 +4,7 @@ import { applyLiveEvent, canCorrectLiveEvent, rebuildLiveEvents, scoreRevision }
 import { clockRevision, matchClockValue, stoppedMatchClock } from './matchClock.js'
 import { periodRevision, planPeriodChange } from './matchPeriods.js'
 import { getMatchState, MATCH_STATE } from './match.js'
-import { normalizeSetScores, validateFinalSets, validateSportScores } from './sportRules.js'
+import { finalSetScores, normalizeSetScores, validateSportScores } from './sportRules.js'
 import { normalizeTieBreak } from './tieBreak.js'
 import { SCHOOL_CLASSES } from './schoolClasses.js'
 
@@ -146,9 +146,13 @@ export function createLocalTestSession({ now = () => new Date() } = {}) {
     async finalizeGame(input) {
       const game = liveGame(input.gameId); checkScore(game, input.expectedScoreRevision)
       const [a, b] = validateSportScores(game, input.placarA, input.placarB, { final: true })
-      const partials = normalizeSetScores(input.setScores ?? game.setScores); validateFinalSets(game, a, b, partials)
+      const reason = String(input.forceReason || '').trim()
+      if (input.force && (reason.length < 3 || reason.length > 300 || input.expectedScoreRevision == null)) throw new Error('Confira o placar e informe o motivo do encerramento forçado.')
+      if (!input.force && (game.currentSet?.a || game.currentSet?.b)) throw new Error('Encerre o set em andamento antes de finalizar a partida.')
+      const partials = finalSetScores(game, a, b, input.setScores ?? game.setScores, { force: input.force })
       const tieBreak = normalizeTieBreak(game, input.tieBreak, a, b, { final: true })
-      publish({ ...game, status: 'finalizado', liveStatus: 'finished', placarA: a, placarB: b, setScores: partials, tieBreak, clock: stoppedMatchClock(game, now()), endedAt: now() })
+      publish({ ...game, status: 'finalizado', liveStatus: 'finished', placarA: a, placarB: b, liveScoreA: a, liveScoreB: b, currentSet: { a: 0, b: 0 }, setScores: partials, tieBreak, hideFromScoreboard: Boolean(input.force), scoreRevision: scoreRevision(game) + 1,
+        ...(input.force ? { forcedClosure: { reason, at: now(), before: structuredClone(game) } } : {}), clock: stoppedMatchClock(game, now()), endedAt: now() })
     },
   }
   reset()

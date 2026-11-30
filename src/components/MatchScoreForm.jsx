@@ -10,6 +10,7 @@ import QuickScoring from './QuickScoring.jsx'
 import { scoreRevision } from '../utils/liveEvents.js'
 import { getSportProfile } from '../utils/sportRules.js'
 import ResultImpactPanel from './ResultImpactPanel.jsx'
+import ForceFinishGame from './ForceFinishGame.jsx'
 
 export default function MatchScoreForm({ game, teams, user, onSaved, referee = false }) {
   const { finalizeGame, updateLiveScore, localTest } = useMatchOperations()
@@ -41,5 +42,5 @@ export default function MatchScoreForm({ game, teams, user, onSaved, referee = f
       if (!event.currentTarget.form.reportValidity()) return
       try { validateSportScores(game, value.placarA, value.placarB, { final: true }); normalizeTieBreak(game, value.tieBreak, value.placarA, value.placarB, { final: true }); setDraft({ ...value }); setReview(true); setMessage('') } catch (error) { setMessage(error.message) }
     }}>Encerrar partida</button> : null}</div>
-  </form></>
+  </form><ForceFinishGame game={game} disabled={busy || review} onSaved={onSaved} /></>
 }
