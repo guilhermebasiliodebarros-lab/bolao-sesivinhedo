@@ -1,5 +1,7 @@
 # Bolão SESI Vinhedo
 
+**Operação de emergência de 30/11/2026:** o placar está usando o Realtime Database gratuito, com acesso exclusivo da conta Suporte. O bolão está suspenso. Os resultados de hoje precisam ser conferidos após a recuperação do backup. Veja o [guia do banco alternativo](docs/banco-alternativo.md).
+
 **Acesso por login:** visitantes veem somente boas-vindas, login e cadastro. Menus, jogos, calendário, estatísticas, Modo TV e placar ao vivo exigem autenticação, inclusive por links diretos e nas regras do Firestore. Veja o [guia de acesso autenticado](docs/acesso-autenticado.md).
 
 As melhorias mais recentes da interface e as sugestões para as próximas etapas estão no [relatório de experiência de 17/11/2026](docs/melhorias-experiencia-2026-11-17.md).

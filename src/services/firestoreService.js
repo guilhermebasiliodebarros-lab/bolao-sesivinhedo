@@ -14,7 +14,7 @@ import {
   updateDoc as firestoreUpdateDoc,
   where,
   writeBatch as firestoreWriteBatch,
-} from 'firebase/firestore'
+} from './database.js'
 import { auth, db } from './firebase.js'
 import { watchGames, watchSnapshot as onSnapshot } from './realtime.js'
 import { trackWrite } from './pendingWrites.js'

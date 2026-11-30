@@ -24,6 +24,7 @@ import useQuickPredictionMode from './hooks/useQuickPredictionMode.js'
 import useOperatorProcessing from './hooks/useOperatorProcessing.js'
 import { isRehearsal } from './config/rehearsal.js'
 import { SUPPORT_ONLY_MODE, SUPPORT_VIEWS } from './config/eventAccess.js'
+import { usesRealtimeDatabase } from './config/database.js'
 
 const AdminPanel = lazy(() => import('./components/AdminPanel.jsx'))
 const Cadastro = lazy(() => import('./components/Cadastro.jsx'))
@@ -220,6 +221,7 @@ function AppShell() {
       <main id="main-content" tabIndex={-1}>
         {updateNotice}
         {SUPPORT_ONLY_MODE ? <p role="status" className="alert">Acesso exclusivo da conta Suporte. Bolão e consultas suspensos. A apuração dos palpites ficará para depois da reabertura.</p> : null}
+        {usesRealtimeDatabase ? <p role="status" className="alert">Operação no banco alternativo. Cronograma e equipes recuperados. Confira os placares e as partidas já iniciadas hoje antes de continuar.</p> : null}
         {hasEventAccess ? <LiveScoresStrip /> : null}
         {isParticipant ? <ScheduleNotices key={`notices-${user.uid}`} userId={user.uid} onNavigate={navigate} /> : null}
         {isParticipant ? <PredictionReminders key={user.uid} userId={user.uid} showSettings={activeView === 'dashboard'} onNavigate={navigate} /> : null}

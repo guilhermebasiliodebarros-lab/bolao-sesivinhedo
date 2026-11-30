@@ -1,4 +1,5 @@
 {
+  "database": { "rules": "database.rules.json", "instance": "bolao-sesivinhedo-default-rtdb" },
   "firestore": {
     "rules": "firestore.rules"
   },

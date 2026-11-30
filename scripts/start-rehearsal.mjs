@@ -62,10 +62,10 @@ process.on('SIGTERM', () => { stop(); process.exit(0) })
 process.on('exit', stop)
 
 try {
-  for (const port of [9909, 8180, 4001, 4401, 4501, 5179]) await checkPort(port)
+  for (const port of [9909, 8180, 9009, 4001, 4401, 4501, 5179]) await checkPort(port)
   const env = await javaEnvironment()
   console.log('Iniciando ensaio local no plano gratuito: autenticação e banco. A conta da organização apura os palpites no site. Os dados oficiais não serão utilizados.')
-  const args = ['--yes', 'firebase-tools@15.36.0', 'emulators:start', '--project', PROJECT, '--only', 'auth,firestore', '--config', 'firebase.rehearsal.json', '--non-interactive']
+  const args = ['--yes', 'firebase-tools@15.36.0', 'emulators:start', '--project', PROJECT, '--only', 'auth,firestore,database', '--config', 'firebase.rehearsal.json', '--non-interactive']
   const emulators = process.platform === 'win32'
     ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `npx ${args.join(' ')}`], { cwd: root, env, windowsHide: true, stdio: 'inherit' })
     : spawn('npx', args, { cwd: root, env, stdio: 'inherit' })

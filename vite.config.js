@@ -29,6 +29,9 @@ export default defineConfig({
         if (missing.length) {
           throw new Error(`Configure o Firebase em .env.local antes de publicar. Faltam: ${missing.join(', ')}`)
         }
+        if (config.env.VITE_DATABASE_BACKEND === 'realtime' && !/^https:\/\/[a-z0-9.-]+\.(firebaseio\.com|firebasedatabase\.app)\/?$/.test(config.env.VITE_FIREBASE_DATABASE_URL || '')) {
+          throw new Error('Configure VITE_FIREBASE_DATABASE_URL com o endereço HTTPS do Realtime Database antes de publicar.')
+        }
       },
     },
   ],

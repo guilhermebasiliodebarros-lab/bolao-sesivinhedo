@@ -1,4 +1,4 @@
-import { collection, doc, getCountFromServer, getDocFromServer, getDocsFromServer, query, runTransaction, serverTimestamp, where } from 'firebase/firestore'
+import { collection, doc, getCountFromServer, getDocFromServer, getDocsFromServer, query, runTransaction, serverTimestamp, where } from './database.js'
 import { auth, db } from './firebase.js'
 import { watchSnapshot } from './realtime.js'
 import { trackWrite } from './pendingWrites.js'

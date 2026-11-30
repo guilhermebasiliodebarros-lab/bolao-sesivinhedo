@@ -2,6 +2,9 @@ import { initializeApp, deleteApp } from 'firebase/app'
 import { connectAuthEmulator, createUserWithEmailAndPassword, getAuth, updateProfile } from 'firebase/auth'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readFileSync } from 'node:fs'
+import { record } from './lib/firestore-rest.mjs'
+import { documentKey, encodeDocument } from '../src/utils/realtimeDocuments.js'
 
 export const PROJECT = 'demo-interclasse-ensaio'
 export const AUTH_ORIGIN = 'http://127.0.0.1:9909'
@@ -85,6 +88,21 @@ export async function resetRehearsal() {
   write('broadcastSettings/scoreboard', { gameIds: [], revision: 0, updatedAt: now })
   write('broadcastSettings/tv', { autoCallsEnabled: false, showMatchClock: true, leadMinutes: 10, updatedAt: now })
   await localRequest(`${FIRESTORE_ORIGIN}/v1/projects/${PROJECT}/databases/(default)/documents:commit`, { method: 'POST', body: JSON.stringify({ writes: documents }) })
+  const databaseOrigin = 'http://127.0.0.1:9009'
+  const namespace = `${PROJECT}-default-rtdb`
+  const wire = Object.fromEntries(documents.map(({ update }) => {
+    const path = update.name.split('/documents/')[1]
+    const { id: _id, ...data } = record(update)
+    return [documentKey(path), { path, value: encodeDocument(data) }]
+  }))
+  try {
+    for (const [path, value] of [['/.settings/rules', JSON.parse(readFileSync(new URL('../database.rules.json', import.meta.url), 'utf8'))], ['/event/documents', wire]]) {
+      const response = await fetch(`${databaseOrigin}${path}.json?ns=${namespace}`, { method: 'PUT', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify(value), signal: AbortSignal.timeout(5000) })
+      if (!response.ok) throw new Error(`Não foi possível reiniciar o Realtime Database local (${response.status}).`)
+    }
+  } catch (error) {
+    if (error.cause?.code !== 'ECONNREFUSED') throw error
+  }
   console.log('Ensaio reiniciado: 6 jogos, 12 equipes, 24 jogadores e contas de teste. Nenhum dado oficial foi acessado.')
   return { users, games: sports.reduce((total, sport) => total + sport.classes.length, 0) }
 }

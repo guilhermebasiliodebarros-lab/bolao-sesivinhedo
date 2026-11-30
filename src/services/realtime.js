@@ -1,4 +1,4 @@
-import { getCountFromServer, getDocFromServer, getDocsFromServer, onSnapshot, query, queryEqual, refEqual, where } from 'firebase/firestore'
+import { getCountFromServer, getDocFromServer, getDocsFromServer, onSnapshot, query, queryEqual, refEqual, where } from './database.js'
 import { createRealtimeChannel, mergeChangedSnapshots, recoverCollection } from '../utils/realtimeChannel.js'
 import { createSharedSubscriptions } from '../utils/sharedSubscriptions.js'
 import { updateRealtimeStatus } from './realtimeStatus.js'

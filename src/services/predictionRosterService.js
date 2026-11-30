@@ -1,4 +1,4 @@
-import { collection, doc, getDocs, runTransaction, serverTimestamp } from 'firebase/firestore'
+import { collection, doc, getDocs, runTransaction, serverTimestamp } from './database.js'
 import { db } from './firebase.js'
 import { watchSnapshot } from './realtime.js'
 import { trackWrite } from './pendingWrites.js'

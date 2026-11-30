@@ -1,4 +1,4 @@
-import { collection, doc, getDocFromServer, getDocsFromServer, runTransaction, serverTimestamp, Timestamp } from 'firebase/firestore'
+import { collection, doc, getDocFromServer, getDocsFromServer, runTransaction, serverTimestamp, Timestamp } from './database.js'
 import { auth, db } from './firebase.js'
 import { trackWrite } from './pendingWrites.js'
 import { queueScheduleNotice, recalculateScores } from './firestoreService.js'
