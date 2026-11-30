@@ -96,7 +96,7 @@ export async function resetRehearsal() {
     return [documentKey(path), { path, value: encodeDocument(data) }]
   }))
   try {
-    for (const [path, value] of [['/.settings/rules', JSON.parse(readFileSync(new URL('../database.rules.json', import.meta.url), 'utf8'))], ['/event/documents', wire]]) {
+    for (const [path, value] of [['/.settings/rules', JSON.parse(readFileSync(new URL('../database.rehearsal.rules.json', import.meta.url), 'utf8'))], ['/event/documents', wire]]) {
       const response = await fetch(`${databaseOrigin}${path}.json?ns=${namespace}`, { method: 'PUT', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify(value), signal: AbortSignal.timeout(5000) })
       if (!response.ok) throw new Error(`Não foi possível reiniciar o Realtime Database local (${response.status}).`)
     }

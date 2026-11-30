@@ -1,5 +1,5 @@
 {
-  "database": { "rules": "database.rules.json" },
+  "database": { "rules": "database.rehearsal.rules.json" },
   "firestore": { "rules": "firestore.rules" },
   "emulators": {
     "auth": { "host": "127.0.0.1", "port": 9909 },

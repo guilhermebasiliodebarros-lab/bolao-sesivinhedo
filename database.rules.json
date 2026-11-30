@@ -4,7 +4,7 @@
     ".write": false,
     "event": {
       ".read": "auth != null && auth.token.email === 'suporte@bolao-sesivinhedo.local'",
-      ".write": "auth != null && auth.token.email === 'suporte@bolao-sesivinhedo.local'"
+      ".write": false
     }
   }
 }

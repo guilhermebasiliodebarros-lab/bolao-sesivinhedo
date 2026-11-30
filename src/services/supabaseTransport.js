@@ -8,7 +8,7 @@ export function createSupabaseTransport({ url, publishableKey, getToken, request
   const visible = () => environment.visible?.() ?? !globalThis.document?.hidden
   const online = () => environment.online?.() ?? globalThis.navigator?.onLine !== false
   const watchers = new Set()
-  let state, revision, timer, pending
+  let state, revision, timer, pending, generation = 0
 
   async function rpc(name, body) {
     const token = await getToken()
@@ -36,9 +36,11 @@ export function createSupabaseTransport({ url, publishableKey, getToken, request
     if (pending) return pending
     if (!watchers.size || !visible() || !online()) { schedule(); return }
     pending = (async () => {
+      const token = generation
       let delay = 2000
       try {
         const next = await read({ p_since: revision ?? null })
+        if (token !== generation || !watchers.size) return
         if (revision == null || BigInt(next.etag) >= BigInt(revision)) {
           const changed = revision !== next.etag || state === undefined
           state = next.incremental ? { ...state, ...next.value } : next.value
@@ -81,7 +83,7 @@ export function createSupabaseTransport({ url, publishableKey, getToken, request
       if (watchers.size === 1) void poll()
       return () => {
         watchers.delete(watcher)
-        if (!watchers.size) { cancel(timer); state = undefined; revision = undefined }
+        if (!watchers.size) { generation++; cancel(timer); state = undefined; revision = undefined }
       }
     },
   }

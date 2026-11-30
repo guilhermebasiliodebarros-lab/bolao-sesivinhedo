@@ -1,0 +1,19 @@
+# Integração do Supabase Interclasse
+
+O banco ativo do placar é o projeto `sfzwzztusexnwiqrqkti`. O site continua no Firebase Hosting e usa a conta Suporte existente do Firebase Authentication. O projeto Supabase mantém o plano Free.
+
+Configure `.env.local` com `VITE_DATABASE_BACKEND=supabase`, `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY`. A chave precisa começar com `sb_publishable_`. Senhas do Postgres e chaves administrativas nunca devem usar o prefixo `VITE_` nem entrar no código do site.
+
+Em Supabase → Authentication → Sign In / Providers → Third-Party Auth, está configurado o projeto Firebase `bolao-sesivinhedo`. A conta Suporte possui a custom claim `role: authenticated`, necessária para esse vínculo. O cliente renova o token quando encontra uma sessão anterior sem a claim.
+
+As políticas de RLS verificam o e-mail, o UID, o emissor e a audiência do token, restringindo as tabelas ao Suporte. Visitantes, consulta e outros usuários não têm acesso. As funções públicas usam `SECURITY INVOKER` e não são executáveis pelo papel `anon`. O auxiliar de autorização fica em esquema privado.
+
+A migração em `supabase/migrations` cria três tabelas. `interclasse_documents` guarda cada registro preservando o formato anterior. `interclasse_state` contém a revisão global. `interclasse_deleted_documents` permite sincronizar exclusões. As funções RPC leem documentos específicos ou alterações desde uma revisão e gravam lotes com comparação de revisão e bloqueio transacional. Um conflito faz o cliente repetir a operação, preservando pontos enviados ao mesmo tempo. Cada lançamento transfere os registros envolvidos, sem baixar e regravar todo o banco.
+
+O navegador consulta alterações a cada dois segundos enquanto a tela está visível e online. As telas compartilham essa consulta e encerram o timer quando não há assinantes. As pontuações só são exibidas como confirmadas após a gravação no servidor.
+
+Para a transferência inicial, o Realtime Database foi colocado em leitura, exportado pelo CLI e convertido em CSV para importação na tabela de documentos. Backups, recibos e dados de alunos ficam em `artifacts/rehearsal/supabase-migration`, ignorado pelo Git. O Firestore e seus palpites anteriores foram preservados. O bolão e o processamento de ranking continuam suspensos até uma conciliação e reabertura explícita.
+
+Validação: `npm test`, `npm run lint` e `npm run build`. Os testes de transações simulam duas gravações simultâneas, repetição após conflito, falhas de permissão e sincronização de alterações e exclusões. Também foi executado no SQL Editor um teste transacional com o papel `authenticated`, incluindo autorização do Suporte, bloqueio de outra conta, comparação de revisão, leitura e exclusão de um registro fictício, seguido de rollback.
+
+O ambiente `npm run ensaio` permanece isolado em emuladores locais. Mesmo com o backend de produção configurado como Supabase, o modo `rehearsal` usa os dados fictícios locais.
