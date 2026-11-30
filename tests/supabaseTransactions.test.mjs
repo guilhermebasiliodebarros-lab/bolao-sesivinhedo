@@ -19,7 +19,7 @@ registerHooks({
     return next(url, context)
   },
 })
-const { runTransaction, doc } = await import('../src/services/realtimeDatabase.js')
+const { runTransaction, doc, onSnapshot } = await import('../src/services/realtimeDatabase.js')
 
 test('two simultaneous Supabase score writes retry conflicts, preserve both events and transfer only touched documents', async () => {
   let revision = 0, conflicts = 0
@@ -75,6 +75,46 @@ test('a denied Supabase write fails without returning a successful score', async
   } finally { globalThis.fetch = originalFetch }
 })
 
+test('concurrent cached transactions retry conflicts and never duplicate the same scoring request', async () => {
+  let revision = 0, conflicts = 0, fullReads = 0
+  const documentReads = []
+  const path = 'games/cached', key = documentKey(path)
+  const documents = new Map([[key, { path, value: encodeDocument({ liveScoreA: 0 }) }]])
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (url, options) => {
+    const body = JSON.parse(options.body)
+    if (String(url).endsWith('/interclasse_read_documents')) {
+      if (body.p_keys == null && body.p_since == null) fullReads++
+      if (body.p_keys?.length) documentReads.push(body.p_keys.length)
+      if (body.p_expected != null && body.p_expected !== String(revision)) return Response.json({ conflict: true })
+      return Response.json({ etag: String(revision), value: Object.fromEntries((body.p_keys || [...documents.keys()]).filter((item) => documents.has(item)).map((item) => [item, documents.get(item)])) })
+    }
+    if (body.p_expected !== String(revision)) { conflicts++; return Response.json({ conflict: true }) }
+    for (const change of body.p_changes) documents.set(change.key, { path: change.path, value: change.value })
+    return Response.json({ etag: String(++revision) })
+  }
+  const database = { app: {} }, game = doc(database, 'games', 'cached')
+  const displayed = []
+  const stop = onSnapshot(game, (snapshot) => displayed.push(snapshot.data().liveScoreA))
+  try {
+    await new Promise((resolve) => setImmediate(resolve))
+    await Promise.all(['point-one', 'point-two', 'point-one'].map((id) => runTransaction(database, async (transaction) => {
+      const event = doc(database, 'games', 'cached', 'events', id)
+      const [before, existing] = await Promise.all([transaction.get(game), transaction.get(event)])
+      if (existing.exists()) return
+      transaction.update(game, { liveScoreA: before.data().liveScoreA + 1 })
+      transaction.set(event, { value: 1 })
+    })))
+    assert.equal(decodeDocument(documents.get(key).value).liveScoreA, 2)
+    assert.equal(revision, 2, 'a duplicate event must not create a third commit')
+    assert.equal(documents.size, 3)
+    assert(conflicts > 0)
+    assert.equal(fullReads, 1, 'only the initial live subscription may read the complete database')
+    assert(documentReads.includes(2), 'concurrent game and event reads after a conflict must share one RPC')
+    assert.deepEqual(displayed.slice(0, 2), [0, 1])
+  } finally { stop(); globalThis.fetch = originalFetch }
+})
+
 test('resuming a basketball clock then scoring persists both changes through the Supabase service', async () => {
   const path = 'games/basketball', key = documentKey(path)
   const documents = new Map([[key, { path, value: encodeDocument({
@@ -90,16 +130,25 @@ test('resuming a basketball clock then scoring persists both changes through the
     assert.equal(new URL(url).hostname, 'test.supabase.co', 'clock and score requests must never reach Firebase')
     const body = JSON.parse(options.body)
     calls.push({ url: String(url), body })
-    if (String(url).endsWith('/interclasse_read_documents')) return Response.json({ etag: String(revision), value: Object.fromEntries(body.p_keys.filter((item) => documents.has(item)).map((item) => [item, documents.get(item)])) })
+    if (String(url).endsWith('/interclasse_read_documents')) return Response.json({ etag: String(revision), value: Object.fromEntries((body.p_keys || [...documents.keys()]).filter((item) => documents.has(item)).map((item) => [item, documents.get(item)])) })
     assert.equal(body.p_expected, String(revision))
     for (const change of body.p_changes) documents.set(change.key, { path: change.path, value: change.value })
     revision++
     return Response.json({ etag: String(revision) })
   }
+  let stop
+  const displayed = []
   try {
     const { controlMatchClock, recordLiveEvent } = await import('../src/services/firestoreService.js')
+    stop = onSnapshot(doc(globalThis.__supabaseTestDatabase, 'games', 'basketball'), (snapshot) => displayed.push(snapshot.data()))
+    await new Promise((resolve) => setImmediate(resolve))
+    const initialCalls = calls.length
     await controlMatchClock({ gameId: 'basketball', action: 'resume', expectedRevision: 3 })
+    assert.equal(calls.length - initialCalls, 1, 'a loaded clock control only needs its atomic commit request')
+    assert.equal(displayed.at(-1).clock.revision, 4)
     await recordLiveEvent({ gameId: 'basketball', requestId: 'basketball-resume-point', side: 'A', value: 3, expectedScoreRevision: 2 })
+    assert.equal(calls.length - initialCalls, 2, 'a loaded basketball score only needs its atomic commit request')
+    assert.equal(displayed.at(-1).liveScoreA, 10, 'the confirmed score reaches the screen before the operation resolves')
     const saved = decodeDocument(documents.get(key).value)
     assert.equal(saved.liveScoreA, 10)
     assert.equal(saved.liveScoreB, 4)
@@ -110,6 +159,7 @@ test('resuming a basketball clock then scoring persists both changes through the
     assert(documents.has(documentKey('games/basketball/events/basketball-resume-point')))
     assert.equal(calls.filter((call) => call.body.p_changes).length, 2)
   } finally {
+    stop?.()
     globalThis.fetch = originalFetch
     delete globalThis.__supabaseTestDatabase
   }

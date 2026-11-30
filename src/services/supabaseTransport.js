@@ -8,7 +8,7 @@ export function createSupabaseTransport({ url, publishableKey, getToken, request
   const visible = () => environment.visible?.() ?? !globalThis.document?.hidden
   const online = () => environment.online?.() ?? globalThis.navigator?.onLine !== false
   const watchers = new Set()
-  let state, revision, timer, pending, generation = 0
+  let state, revision, timer, pending, generation = 0, refreshAfterPoll = false
 
   async function rpc(name, body) {
     const token = await getToken()
@@ -32,6 +32,10 @@ export function createSupabaseTransport({ url, publishableKey, getToken, request
     cancel(timer)
     if (watchers.size) timer = later(() => { void poll() }, delay)
   }
+  function refresh() {
+    if (pending) refreshAfterPoll = true
+    else schedule(0)
+  }
   async function poll() {
     if (pending) return pending
     if (!watchers.size || !visible() || !online()) { schedule(); return }
@@ -51,13 +55,24 @@ export function createSupabaseTransport({ url, publishableKey, getToken, request
       } catch (error) {
         if (error.code === 'resource-exhausted') delay = QUOTA_RETRY_DELAY_MS
         watchers.forEach((watcher) => watcher.failed?.(error))
-      } finally { pending = undefined; schedule(delay) }
+      } finally {
+        pending = undefined
+        schedule(refreshAfterPoll ? 0 : delay)
+        refreshAfterPoll = false
+      }
     })()
     return pending
   }
 
   return {
     incrementalTransactions: true,
+    async beginTransaction(fresh = false) {
+      // The live feed is a complete, server-confirmed snapshot. The commit's
+      // revision check still rejects it if another operator has changed anything.
+      if (!fresh && watchers.size && state !== undefined && revision != null) return { etag: revision, value: { ...state }, complete: true }
+      const next = await read({ p_keys: [] })
+      return { etag: next.etag, value: next.value }
+    },
     async request(path = '', options = {}, filters = {}) {
       const key = path ? path.slice(1) : null
       const next = await read({ p_keys: key ? [key] : options.headers?.['X-Firebase-ETag'] ? [] : null, p_prefix: filters.startAt || null })
@@ -70,10 +85,24 @@ export function createSupabaseTransport({ url, publishableKey, getToken, request
     },
     async commitChanges(expected, changes) {
       const result = await rpc('interclasse_commit_documents', { p_expected: expected, p_changes: changes })
-      if (!result.conflict && watchers.size) {
-        if (pending) await pending
-        await poll()
+      if (!result.conflict && watchers.size && state !== undefined) {
+        if (revision === expected && BigInt(result.etag) === BigInt(expected) + 1n) {
+          // Publish only after the server acknowledges the atomic write. A slow
+          // poll from before this commit cannot replace this newer revision.
+          state = { ...state }
+          for (const change of changes) {
+            if (change.deleted) delete state[change.key]
+            else state[change.key] = { path: change.path, value: change.value }
+          }
+          revision = result.etag
+          watchers.forEach((watcher) => watcher.next(state))
+        } else if (BigInt(revision) < BigInt(result.etag)) {
+          // Do not skip other operators' changes when this feed has a gap.
+          // Reconcile in the background; a confirmed write never waits on polling.
+          refresh()
+        }
       }
+      if (result.conflict && watchers.size) refresh()
       return result
     },
     listen(next, failed) {
@@ -83,7 +112,7 @@ export function createSupabaseTransport({ url, publishableKey, getToken, request
       if (watchers.size === 1) void poll()
       return () => {
         watchers.delete(watcher)
-        if (!watchers.size) { generation++; cancel(timer); state = undefined; revision = undefined }
+        if (!watchers.size) { generation++; cancel(timer); state = undefined; revision = undefined; refreshAfterPoll = false }
       }
     },
   }

@@ -174,14 +174,25 @@ export async function runTransaction(database, action) {
   const connection = transport(database)
   for (let attempt = 0; attempt < 8; attempt++) {
     try {
-    const { value, etag } = await connection.request('', { headers: { 'X-Firebase-ETag': 'true' } })
+    const { value, etag, complete } = await (connection.beginTransaction
+      ? connection.beginTransaction(attempt > 0)
+      : connection.request('', { headers: { 'X-Firebase-ETag': 'true' } }))
     if (!etag) throw new Error('O servidor não confirmou a versão dos dados. Nenhuma gravação foi enviada.')
-    const state = value || {}, operations = [], loaded = new Set(Object.keys(state))
+    const state = { ...value }, operations = [], loaded = new Set(Object.keys(state)), queued = new Set()
+    let loading
     const load = async (keys) => {
       const missing = [...new Set(keys)].filter((key) => !loaded.has(key))
-      if (!connection.incrementalTransactions || !missing.length) return
-      Object.assign(state, await connection.transactionDocuments(missing, etag))
-      missing.forEach((key) => loaded.add(key))
+      if (complete || !connection.incrementalTransactions || !missing.length) return
+      missing.forEach((key) => queued.add(key))
+      // Reads requested together (game + event + attendance) share one RPC.
+      if (!loading) loading = Promise.resolve().then(async () => {
+        const batch = [...queued]
+        queued.clear()
+        Object.assign(state, await connection.transactionDocuments(batch, etag))
+        batch.forEach((key) => loaded.add(key))
+      }).finally(() => { loading = undefined })
+      await loading
+      if (missing.some((key) => !loaded.has(key))) await load(missing)
     }
     const transaction = {
       get: async (target) => { const key = documentKey(target.path); await load([key]); return documentSnapshot(target, state[key]) },
