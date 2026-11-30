@@ -22,12 +22,14 @@ registerHooks({
   resolve(specifier, context, next) {
     if (context.parentURL?.endsWith('/services/authService.js')) {
       if (specifier === './firebase.js') return { url: 'test:auth-config', shortCircuit: true }
+      if (specifier === '../config/eventAccess.js') return { url: 'test:event-access', shortCircuit: true }
       if (specifier === 'firebase/auth' || specifier === './firestoreService.js') return { url: 'test:auth-sdk', shortCircuit: true }
     }
     return next(specifier, context)
   },
   load(url, context, next) {
     if (url === 'test:auth-config') return { format: 'module', source: 'export const auth = {}', shortCircuit: true }
+    if (url === 'test:event-access') return { format: 'module', source: 'export const SUPPORT_ONLY_MODE = false; export const EVENT_PAUSED_MESSAGE = ""; export const isSupportAccount = () => false; export const supportProfile = () => null', shortCircuit: true }
     if (url === 'test:auth-sdk') return { format: 'module', source: Object.keys(globalThis.__consultationAuth).map((name) => `export const ${name} = globalThis.__consultationAuth.${name}`).join('\n'), shortCircuit: true }
     return next(url, context)
   },

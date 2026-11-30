@@ -5,6 +5,7 @@ import { canCorrectLiveEvent, currentSetScore, eventIcon, eventMinute, isBasketb
 import { getMatchCondition, getMatchState, MATCH_STATE } from '../utils/match.js'
 import { attendanceTeamKey } from '../utils/attendance.js'
 import { useAuth } from '../context/useAuth.js'
+import { toFriendlyError } from '../services/bolaoService.js'
 import './QuickScoring.css'
 import MatchCardsControl from './MatchCardsControl.jsx'
 
@@ -58,7 +59,7 @@ export default function QuickScoring({ game, teams = [], disabled = false, expan
   const act = async (operation, success) => {
     if (lock.current || disabled || !available) return
     lock.current = true; setBusy(true); setMessage(''); setFailed(false)
-    try { await operation(); setSetReview(null); setCorrection(null); setMessage(success) } catch (error) { setFailed(true); setMessage(error.message) } finally { lock.current = false; setBusy(false) }
+    try { await operation(); setSetReview(null); setCorrection(null); setMessage(success) } catch (error) { setFailed(true); setMessage(toFriendlyError(error)) } finally { lock.current = false; setBusy(false) }
   }
   const score = (side, playerId = '') => {
     if (blocked || interval) return

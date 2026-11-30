@@ -76,6 +76,7 @@ globalThis.__serverTestSdk = { httpsCallable: (_functions, name) => async () => 
 } }
 registerHooks({
   resolve(specifier, context, next) {
+    if (specifier === '../config/eventAccess.js') return { url: 'test:event-access', shortCircuit: true }
     if (specifier === './operatorScoringService.js' && /\/services\/serverService\.js$/.test(context.parentURL || '')) return { url: 'test:operator-scoring', shortCircuit: true }
     if (specifier === 'firebase/firestore') return { url: 'test:firestore', shortCircuit: true }
     if (specifier === 'firebase/functions') return { url: 'test:functions', shortCircuit: true }
@@ -83,6 +84,7 @@ registerHooks({
     return next(specifier, context)
   },
   load(url, context, next) {
+    if (url === 'test:event-access') return { format: 'module', source: 'export const SUPPORT_ONLY_MODE = false', shortCircuit: true }
     if (url === 'test:operator-scoring') return { format: 'module', source: "export const recalculateWithOperator = async () => (await globalThis.__serverTestSdk.httpsCallable({}, 'recalculateRanking')()).data; export const prepareOperatorFinalReport = async () => { throw new Error('Unexpected report request') }", shortCircuit: true }
     if (url === 'test:config') return { format: 'module', source: 'export const db = { app: { options: { projectId: "demo-interclasse-ensaio" } } }; export const auth = globalThis.__matchTestAuth; export const cloudFunctions = {}', shortCircuit: true }
     if (url === 'test:functions') return { format: 'module', source: 'export const httpsCallable = globalThis.__serverTestSdk.httpsCallable', shortCircuit: true }

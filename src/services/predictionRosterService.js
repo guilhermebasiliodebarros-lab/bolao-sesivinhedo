@@ -4,6 +4,7 @@ import { watchSnapshot } from './realtime.js'
 import { trackWrite } from './pendingWrites.js'
 import { buildPredictionRoster, usesTopScorer } from '../utils/predictionPlayers.js'
 import { canonical } from '../../functions/domain/ranking.js'
+import { isQuotaExceeded, QUOTA_RETRY_DELAY_MS } from '../utils/firebaseErrors.js'
 
 export const predictionRosterRef = (teamId) => doc(db, 'teams', teamId, 'public', 'predictionPlayers')
 export const predictionRosterFields = (team, players, sourceUpdatedAt = team.updatedAt || null) => ({ ...buildPredictionRoster(team, players), sourceUpdatedAt, updatedAt: serverTimestamp() })
@@ -34,19 +35,31 @@ export async function syncTeamPredictionRoster(teamId) {
 }
 
 export function startOperatorRosters() {
-  let stopped = false, running = false, timer
+  let stopped = false, running = false, timer, quotaRetryAt = 0
   const known = new Map(), queue = new Map()
   const drain = async () => {
     if (running || stopped) return
     running = true
     try {
-      while (queue.size && !stopped) {
+      while (queue.size && !stopped && Date.now() >= quotaRetryAt) {
         const selected = [...queue.keys()].slice(0, 4)
         selected.forEach((id) => queue.delete(id))
         const results = await Promise.allSettled(selected.map(syncTeamPredictionRoster))
-        results.forEach((result, index) => { if (result.status === 'rejected') known.delete(selected[index]) })
+        results.forEach((result, index) => {
+          if (result.status !== 'rejected') return
+          if (isQuotaExceeded(result.reason)) {
+            quotaRetryAt = Date.now() + QUOTA_RETRY_DELAY_MS
+            queue.set(selected[index], true)
+          } else known.delete(selected[index])
+        })
       }
-    } finally { running = false }
+    } finally {
+      running = false
+      if (!stopped && queue.size && Date.now() < quotaRetryAt) {
+        clearTimeout(timer)
+        timer = setTimeout(() => { void drain() }, quotaRetryAt - Date.now())
+      }
+    }
   }
   const stop = watchSnapshot(collection(db, 'teams'), (snapshot) => {
     if (snapshot.metadata?.fromCache || snapshot.metadata?.hasPendingWrites) return

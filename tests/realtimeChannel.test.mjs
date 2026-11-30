@@ -63,7 +63,7 @@ test('a slow recovery read never overwrites a more recent live score or revives 
   assert.deepEqual(scores, [1, 3])
   assert.equal(env.timers.size, 0)
 })
-test('a silent stream is repaired without reload, and network or visibility recovery restarts it', async () => {
+test('a silent stream is repaired without reload, and returning to a healthy tab keeps its listener', async () => {
   let reads = 0
   const env = setup(async () => { reads++; return snap(2) }), scores = [], sync = []
   const off = env.channel.subscribe((value) => scores.push(value.score), null, (value) => sync.push(value))
@@ -74,7 +74,44 @@ test('a silent stream is repaired without reload, and network or visibility reco
   env.run(30000); await flush(); assert.equal(reads, 1)
   env.online(true); await flush(); assert.equal(env.streams.length, 2)
   docVisible(env, true); env.run(30000); await flush(); assert.equal(reads, 2)
-  docVisible(env, false); await flush(); assert.equal(env.streams.length, 3)
+  docVisible(env, false); await flush(); assert.equal(env.streams.length, 2)
+  assert.equal(reads, 2)
+  off()
+})
+
+test('quota errors pause background reads and reconnects while an explicit refresh can recover', async () => {
+  let reads = 0
+  const env = setup(async () => { reads++; return snap(2) })
+  const scores = [], states = []
+  const off = env.channel.subscribe(value => scores.push(value.score), () => {}, (_connected, info) => states.push(info.state))
+  env.streams[0].next(snap(1))
+  env.streams[0].error({ code: 'resource-exhausted', message: 'Quota exceeded.' })
+  assert.equal(states.at(-1), 'quota')
+  assert([...env.timers.values()].some(task => task.delay === 15 * 60000))
+  env.run(30000); await flush()
+  env.online(false); env.online(true)
+  docVisible(env, true); docVisible(env, false)
+  assert.equal(reads, 0)
+  assert.equal(env.streams.length, 1)
+  assert.deepEqual(scores, [1])
+  env.channel.refresh(); await flush()
+  assert.equal(env.streams.length, 2)
+  assert.equal(reads, 1)
+  assert.equal(states.at(-1), 'live')
+  assert.deepEqual(scores, [1, 2])
+  off()
+})
+
+test('a quota error during a recovery read also pauses the live subscription and further polling', async () => {
+  let reads = 0
+  const env = setup(async () => { reads++; throw { code: 'resource-exhausted' } })
+  const off = env.channel.subscribe(() => {}, () => {})
+  env.streams[0].next(snap(1))
+  env.run(30000); await flush()
+  assert.equal(reads, 1)
+  assert.equal(env.stopped(), 1)
+  env.run(30000); await flush()
+  assert.equal(reads, 1)
   off()
 })
 function docVisible(env, hidden) { env.doc.hidden = hidden; env.doc.dispatchEvent(new Event('visibilitychange')) }

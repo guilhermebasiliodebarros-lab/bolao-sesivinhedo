@@ -1,3 +1,5 @@
+import { isQuotaExceeded, QUOTA_RETRY_DELAY_MS } from './firebaseErrors.js'
+
 // One channel can serve several React subscribers, with one listener and one recovery timer.
 export function createRealtimeChannel({ listen, read, interval = 30000, environment = {} }) {
   const win = environment.window ?? globalThis.window
@@ -8,13 +10,15 @@ export function createRealtimeChannel({ listen, read, interval = 30000, environm
   const cancel = environment.clearTimeout ?? globalThis.clearTimeout
   const subscribers = new Set()
   let snapshot, stop, retry, startup, heartbeat, generation = 0, revision = 0, failures = 0, reading = false, synced = false, lastServerAt = null, lastError = null
-  const status = () => ({ lastServerAt, state: !online() ? 'offline' : lastError ? 'reconnecting' : synced ? 'live' : 'syncing' })
+  let quotaRetryAt = 0
+  const quotaPaused = () => quotaRetryAt > Date.now()
+  const status = () => ({ lastServerAt, state: !online() ? 'offline' : isQuotaExceeded(lastError) ? 'quota' : lastError ? 'reconnecting' : synced ? 'live' : 'syncing' })
   const broadcastSync = () => subscribers.forEach((subscriber) => subscriber.onSync?.(synced, status()))
   const deliver = (value) => {
     snapshot = value
     revision += 1
     synced = online() && !value.metadata?.fromCache && !value.metadata?.hasPendingWrites
-    if (synced) { lastServerAt = Date.now(); failures = 0; lastError = null }
+    if (synced) { lastServerAt = Date.now(); failures = 0; lastError = null; quotaRetryAt = 0 }
     subscribers.forEach((subscriber) => {
       if (synced && subscriber.failed) { subscriber.failed = false; subscriber.onError?.(null) }
       subscriber.onData(value)
@@ -24,6 +28,13 @@ export function createRealtimeChannel({ listen, read, interval = 30000, environm
   const fail = (error) => {
     synced = false
     lastError = error
+    if (isQuotaExceeded(error)) {
+      quotaRetryAt = Date.now() + QUOTA_RETRY_DELAY_MS
+      ++generation
+      stop?.(); stop = undefined
+      cancel(retry)
+      retry = later(restart, QUOTA_RETRY_DELAY_MS)
+    }
     broadcastSync()
     subscribers.forEach((subscriber) => { subscriber.failed = true; subscriber.onError?.(error) })
   }
@@ -34,17 +45,18 @@ export function createRealtimeChannel({ listen, read, interval = 30000, environm
     const token = ++generation
     synced = false
     broadcastSync()
-    if (!subscribers.size || !online()) return
+    if (!subscribers.size || !online() || quotaPaused()) return
     const failed = (error) => {
       if (token !== generation || !subscribers.size) return
       fail(error)
+      if (isQuotaExceeded(error)) return
       cancel(retry)
       retry = later(restart, Math.min(30000, 1000 * 2 ** Math.min(failures++, 5)))
     }
     try { stop = listen((value) => { if (token === generation && subscribers.size) deliver(value) }, failed) } catch (error) { failed(error) }
   }
   const recover = async () => {
-    if (!read || reading || !subscribers.size || !online() || !visible() || snapshot?.metadata?.hasPendingWrites) return
+    if (!read || reading || !subscribers.size || !online() || !visible() || quotaPaused() || snapshot?.metadata?.hasPendingWrites) return
     reading = true
     const before = revision, token = generation
     try {
@@ -58,7 +70,14 @@ export function createRealtimeChannel({ listen, read, interval = 30000, environm
     heartbeat = later(() => { recover(); tick() }, interval)
   }
   const resume = () => {
+    if (!visible() || !online() || quotaPaused()) return
+    const reconnect = !synced
+    if (reconnect) restart()
+    if (reconnect || !lastServerAt || Date.now() - lastServerAt >= interval) recover()
+  }
+  const refresh = () => {
     if (!visible() || !online()) return
+    quotaRetryAt = 0
     restart()
     recover()
   }
@@ -70,10 +89,10 @@ export function createRealtimeChannel({ listen, read, interval = 30000, environm
     win?.removeEventListener('online', resume)
     win?.removeEventListener('offline', offline)
     doc?.removeEventListener('visibilitychange', resume)
-    snapshot = undefined; synced = false; lastServerAt = null; lastError = null
+    snapshot = undefined; synced = false; lastServerAt = null; lastError = null; quotaRetryAt = 0
   }
   return {
-    refresh: resume,
+    refresh,
     subscribe(onData, onError, onSync) {
       const subscriber = { onData, onError, onSync, failed: false }
       subscribers.add(subscriber)

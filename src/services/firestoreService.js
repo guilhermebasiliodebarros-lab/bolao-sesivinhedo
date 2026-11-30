@@ -51,6 +51,8 @@ import { getSportProfile, normalizeMatchDetails, normalizeSetScores, validateFin
 import { APPROVAL_STATUS, isApprovedParticipant, isRegistrationReviewer, registrationApprovalStatus } from '../utils/registrationApproval.js'
 import { compareRankingScores } from '../utils/rankingPresentation.js'
 import { buildScheduleChange, mergeReadNoticeIds, normalizeScheduleNotice } from '../utils/scheduleNotices.js'
+import { FIRESTORE_QUOTA_MESSAGE, isQuotaExceeded } from '../utils/firebaseErrors.js'
+import { SUPPORT_ONLY_MODE } from '../config/eventAccess.js'
 
 const runTransaction = (...args) => trackWrite(() => firestoreRunTransaction(...args))
 const setDoc = (...args) => trackWrite(() => firestoreSetDoc(...args))
@@ -348,6 +350,7 @@ export function normalizePrediction(id, data = {}) {
 }
 
 export function toFriendlyError(error) {
+  if (isQuotaExceeded(error)) return FIRESTORE_QUOTA_MESSAGE
   if (!error?.code) {
     return error?.message || 'Não foi possível concluir a ação.'
   }
@@ -1999,6 +2002,7 @@ export async function savePrediction({ user, profile, game, palpiteA, palpiteB, 
 }
 
 export async function recalculateScores() {
+  if (SUPPORT_ONLY_MODE) return { deferred: true }
   return requestServerRecalculation()
 }
 

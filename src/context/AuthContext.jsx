@@ -4,6 +4,7 @@ import { loginWithEmail, logoutUser, registerParticipant, watchAuthState } from 
 import { isRankingProfile, subscribeUserProfile, toFriendlyError } from '../services/firestoreService.js'
 import { AuthContext } from './auth-context.js'
 import { isRegistrationReviewer } from '../utils/registrationApproval.js'
+import { EVENT_PAUSED_MESSAGE, isSupportAccount, SUPPORT_ONLY_MODE, supportProfile } from '../config/eventAccess.js'
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
@@ -29,6 +30,20 @@ export function AuthProvider({ children }) {
         setLoading(false)
         setProfileLoading(false)
         profileUnsubscribe.current = () => {}
+        return
+      }
+
+      if (SUPPORT_ONLY_MODE) {
+        profileUnsubscribe.current = () => {}
+        if (isSupportAccount(firebaseUser)) {
+          setProfile(supportProfile(firebaseUser))
+        } else {
+          setUser(null)
+          setError(EVENT_PAUSED_MESSAGE)
+          void logoutUser().catch(() => {})
+        }
+        setLoading(false)
+        setProfileLoading(false)
         return
       }
 

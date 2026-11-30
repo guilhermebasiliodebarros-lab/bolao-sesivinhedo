@@ -101,3 +101,16 @@ test('a failed sport commit stays pending and retries without duplicating comple
   assert.deepEqual(await synchronizeSchoolClasses(store), { sports: 0, created: 0, updated: 0 })
   assert.equal(store.records.has(`teams/${schoolClassTeamId('a', '6-a')}`), false)
 })
+
+test('opening administration after setup reads only the sport markers', async () => {
+  const calls = []
+  const result = await synchronizeSchoolClasses({
+    list: async name => {
+      calls.push(name)
+      return [{ id: 'basquete', nome: 'Basquete', schoolClassesVersion: 1 }]
+    },
+    runTransaction: async () => { throw new Error('Setup already completed') },
+  })
+  assert.deepEqual(result, { sports: 0, created: 0, updated: 0 })
+  assert.deepEqual(calls, ['sports'])
+})

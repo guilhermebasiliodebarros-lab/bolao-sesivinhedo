@@ -7,6 +7,7 @@ import {
 } from 'firebase/auth'
 import { auth } from './firebase.js'
 import { createMasterProfile, createParticipantProfile, getUserProfile } from './firestoreService.js'
+import { EVENT_PAUSED_MESSAGE, isSupportAccount, SUPPORT_ONLY_MODE, supportProfile } from '../config/eventAccess.js'
 
 const LOGIN_ALIASES = {
   suporte: 'suporte@bolao-sesivinhedo.local',
@@ -41,6 +42,7 @@ export function watchAuthState(callback) {
 }
 
 export async function registerParticipant({ nome, name, email, password, avatarUrl }) {
+  if (SUPPORT_ONLY_MODE) throw new Error(EVENT_PAUSED_MESSAGE)
   const firebaseAuth = ensureAuth()
   const displayName = String(nome || name || '').trim()
   const photoURL = String(avatarUrl || '').trim()
@@ -62,7 +64,15 @@ export async function registerParticipant({ nome, name, email, password, avatarU
 export async function loginWithEmail({ email, password }) {
   const firebaseAuth = ensureAuth()
   const resolvedEmail = resolveLoginEmail(email)
+  if (SUPPORT_ONLY_MODE && !isSupportAccount({ email: resolvedEmail })) throw new Error(EVENT_PAUSED_MESSAGE)
   const credential = await signInWithEmailAndPassword(firebaseAuth, resolvedEmail, password)
+  if (SUPPORT_ONLY_MODE) {
+    if (!isSupportAccount(credential.user)) {
+      await signOut(firebaseAuth)
+      throw new Error(EVENT_PAUSED_MESSAGE)
+    }
+    return { user: credential.user, profile: supportProfile(credential.user) }
+  }
   let profile = await getUserProfile(credential.user.uid)
 
   if (!profile) {

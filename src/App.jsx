@@ -23,6 +23,7 @@ import LiveScoresStrip from './components/LiveScoresStrip.jsx'
 import useQuickPredictionMode from './hooks/useQuickPredictionMode.js'
 import useOperatorProcessing from './hooks/useOperatorProcessing.js'
 import { isRehearsal } from './config/rehearsal.js'
+import { SUPPORT_ONLY_MODE, SUPPORT_VIEWS } from './config/eventAccess.js'
 
 const AdminPanel = lazy(() => import('./components/AdminPanel.jsx'))
 const Cadastro = lazy(() => import('./components/Cadastro.jsx'))
@@ -78,8 +79,10 @@ function AppShell() {
   })
   const { user, profile, isMaster, isViewer, isParticipant, canReviewRegistrations, hasEventAccess, loading, profileLoading, logout } = useAuth()
   const { quick, setQuick } = useQuickPredictionMode(user?.uid)
-  const activeView = resolveAppView(view, { signedIn: Boolean(user), isMaster, isViewer, isParticipant, canReviewRegistrations, participantHome: quick ? 'jogos' : 'dashboard' })
-  useOperatorProcessing(isMaster && !loading && !profileLoading && activeView !== REHEARSAL_TV_VIEW, user?.uid)
+  const activeView = SUPPORT_ONLY_MODE && isMaster
+    ? SUPPORT_VIEWS.includes(view) ? view : 'admin'
+    : resolveAppView(view, { signedIn: Boolean(user), isMaster, isViewer, isParticipant, canReviewRegistrations, participantHome: quick ? 'jogos' : 'dashboard' })
+  useOperatorProcessing(!SUPPORT_ONLY_MODE && isMaster && !loading && !profileLoading && activeView !== REHEARSAL_TV_VIEW, user?.uid)
   const loadingVariant = { admin: 'admin', classificacao: 'ranking', calendario: 'calendar', dashboard: 'dashboard', login: 'form', cadastro: 'form' }[activeView] || 'cards'
   const focusTarget = searchTarget?.userId === user?.uid && searchTarget?.view === activeView ? searchTarget : null
   const quickShell = quick && !focusTarget && ((isParticipant && activeView === 'jogos') || (!user && ['home', 'login', 'cadastro'].includes(activeView)))
@@ -184,6 +187,14 @@ function AppShell() {
 
   if (authLoading) return <LoadingState label="Carregando sua conta…" variant="form" />
 
+  if (SUPPORT_ONLY_MODE && !isMaster) return <div className="app">
+    <main id="main-content" tabIndex={-1}>
+      {updateNotice}
+      <Suspense fallback={<LoadingState label="Abrindo acesso Suporte…" variant="form" />}><Login onNavigate={navigate} onSuccess={afterLogin} /></Suspense>
+    </main>
+    <Footer accessOnly />
+  </div>
+
   if (quickShell) return <div className="app quick-app">
     <header className="quick-app-header"><img src="/logo-interclasse.webp" alt="Interclasse SESI Vinhedo" /><div><strong>{user ? 'Palpite rápido' : 'Acesso ao Interclasse'}</strong><span>{user ? `Olá, ${profile?.nome || user.displayName || 'participante'}` : 'Entre com o login fornecido pela organização'}</span></div><button type="button" className="btn btn-outline" onClick={leaveQuickMode}>Site completo</button>{user ? <button type="button" className="quick-logout" onClick={async () => { await logout(); navigate('login') }}>Sair</button> : null}</header>
     {user ? <><ConnectionStatus /><button type="button" className="quick-search-trigger" onClick={() => setSearchOpen(true)}>Buscar jogos e equipes</button></> : null}<ConfigNotice />
@@ -208,6 +219,7 @@ function AppShell() {
       <ConfigNotice />
       <main id="main-content" tabIndex={-1}>
         {updateNotice}
+        {SUPPORT_ONLY_MODE ? <p role="status" className="alert">Acesso exclusivo da conta Suporte. Bolão e consultas suspensos. A apuração dos palpites ficará para depois da reabertura.</p> : null}
         {hasEventAccess ? <LiveScoresStrip /> : null}
         {isParticipant ? <ScheduleNotices key={`notices-${user.uid}`} userId={user.uid} onNavigate={navigate} /> : null}
         {isParticipant ? <PredictionReminders key={user.uid} userId={user.uid} showSettings={activeView === 'dashboard'} onNavigate={navigate} /> : null}

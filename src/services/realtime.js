@@ -23,7 +23,7 @@ function subscribe(source, onData, onError, onSync) {
           read: singleDocument ? () => getDocFromServer(target) : target.type === 'collection' && target.path !== 'announcements'
             ? (snapshot) => recoverCollection(snapshot, {
               readAll: () => getDocsFromServer(target),
-              readChanged: async (cursor) => mergeChangedSnapshots(await Promise.all((['users', 'predictions'].includes(target.path) ? ['updatedAt', 'scoreUpdatedAt'] : ['updatedAt']).map((field) => getDocsFromServer(query(target, where(field, '>=', cursor)))))),
+              readChanged: async (cursor) => mergeChangedSnapshots(await Promise.all((['users', 'predictions'].includes(target.path) ? ['updatedAt', 'scoreUpdatedAt'] : ['updatedAt']).map((field) => getDocsFromServer(query(target, where(field, '>', cursor)))))),
               readCount: async () => (await getCountFromServer(target)).data().count,
             })
             // Preserve exact filters and permissions without requiring new composite indexes.

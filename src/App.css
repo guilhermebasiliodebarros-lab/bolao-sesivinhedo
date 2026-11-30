@@ -4368,6 +4368,7 @@ select:focus {
 .site-connection > span { width: 7px; height: 7px; border-radius: 50%; background: var(--cyan); flex: 0 0 7px; }
 .site-connection-live > span { background: #239b68; }
 .site-connection-offline > span, .site-connection-reconnecting > span { background: #d49228; }
+.site-connection-quota > span { background: var(--red); }
 .match-score { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; vertical-align: middle; }
 .match-score-value { font-variant-numeric: tabular-nums; white-space: nowrap; animation: score-received .65s ease-out; }
 .match-score-caption, .match-score-partials { max-width: 230px; font-size: .65rem; font-weight: 600; line-height: 1.4; white-space: normal; text-align: center; }

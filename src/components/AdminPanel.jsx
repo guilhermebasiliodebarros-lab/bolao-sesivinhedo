@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import './AdminWorkspace.css'
 import { useAuth } from '../context/useAuth.js'
+import { SUPPORT_ONLY_MODE } from '../config/eventAccess.js'
 import useSearchFocus from '../hooks/useSearchFocus.js'
 import {
   canEditPrediction,
@@ -172,7 +173,7 @@ const ADMIN_GROUPS = [
   { label: 'Campeonato', ids: ['esportes', 'times', 'jogadores', 'jogos', 'interclasse', 'disciplina', 'regulamentos', 'estatisticas', 'relatorio-final'] },
   { label: 'Participantes', ids: ['participantes', 'palpites'] },
   { label: 'Sistema', ids: ['apuracao', 'backups'] },
-]
+].map((group) => ({ ...group, ids: group.ids.filter((id) => !SUPPORT_ONLY_MODE || !['participantes', 'palpites', 'apuracao', 'backups', 'ensaio', 'relatorio-final'].includes(id)) })).filter((group) => group.ids.length)
 
 const GAME_TOOL_TABS = [
   { id: 'bracket', label: 'Gerador de chaveamento' },
@@ -480,7 +481,7 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
   const [gameFilter, setGameFilter] = useState(ALL_GAMES_FILTER)
   const [selectedSportId, setSelectedSportId] = useState(focusTarget?.sportId || '')
   const [selectedShift, setSelectedShift] = useState(focusTarget?.shift || 'manha')
-  const [activeAdminTab, setActiveAdminTab] = useState(focusTarget?.tab || 'pendencias')
+  const [activeAdminTab, setActiveAdminTab] = useState(ADMIN_GROUPS.some((group) => group.ids.includes(focusTarget?.tab)) ? focusTarget.tab : SUPPORT_ONLY_MODE ? 'ao-vivo' : 'pendencias')
   const [activeGameTool, setActiveGameTool] = useState('bracket')
   const [phaseFilter, setPhaseFilter] = useState(ALL_PHASES_FILTER)
   const [gameSearch, setGameSearch] = useState('')
@@ -489,8 +490,8 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
     games: true,
     sports: true,
     teams: true,
-    participants: true,
-    predictions: true,
+    participants: !SUPPORT_ONLY_MODE,
+    predictions: !SUPPORT_ONLY_MODE,
   })
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
@@ -507,12 +508,12 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
   const gameFormRef = useRef(null)
   const sportFormRef = useRef(null)
   const teamFormRef = useRef(null)
-  const [classSetup, setClassSetup] = useState({ loading: true, error: '', created: 0, updated: 0 })
+  const [classSetup, setClassSetup] = useState({ loading: !SUPPORT_ONLY_MODE, error: '', created: 0, updated: 0 })
   const [classSetupAttempt, setClassSetupAttempt] = useState(0)
   const sports = useMemo(() => allSports.filter((sport) => isSportAvailable(sport, SHIFT_ADMIN_TABS.includes(activeAdminTab) ? selectedShift : '')), [allSports, activeAdminTab, selectedShift])
 
   useEffect(() => {
-    if (!isMaster || !user?.uid) return
+    if (SUPPORT_ONLY_MODE || !isMaster || !user?.uid) return
     let active = true
     ensureSchoolClassTeams().then((result) => {
       if (active) setClassSetup({ ...result, loading: false, error: '' })
@@ -561,14 +562,14 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
       },
       setMessage,
     )
-    const unsubscribeParticipants = subscribeParticipants(
+    const unsubscribeParticipants = SUPPORT_ONLY_MODE ? () => {} : subscribeParticipants(
       (items) => {
         setParticipants(items)
         setLoadingState((current) => ({ ...current, participants: false }))
       },
       setMessage,
     )
-    const unsubscribePredictions = subscribeAllPredictions(
+    const unsubscribePredictions = SUPPORT_ONLY_MODE ? () => {} : subscribeAllPredictions(
       (items) => {
         setPredictions(items)
         setLoadingState((current) => ({ ...current, predictions: false }))
@@ -991,7 +992,7 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
 
       await saveGame(gamePayload)
       resetForm()
-    }, 'Jogo salvo e classificação recalculada.')
+    }, SUPPORT_ONLY_MODE ? 'Jogo salvo. Apuração do bolão suspensa.' : 'Jogo salvo e classificação recalculada.')
   }
 
   const handleGenerateBracket = async () => {
@@ -1157,7 +1158,7 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
           tieBreak: decider,
           user,
         }),
-      successMessage: 'Jogo finalizado e pontuação recalculada.',
+      successMessage: SUPPORT_ONLY_MODE ? 'Jogo finalizado. Apuração do bolão suspensa.' : 'Jogo finalizado e pontuação recalculada.',
     })
   }
 
@@ -1199,11 +1200,11 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
         </div>
       ) : null}
 
-      <details className="admin-overview"><summary>Resumo do evento <span>{stats.jogos} jogos · {stats.participantes} participantes · {stats.palpites} palpites</span></summary><div className="stats-grid">
-        <article className="stat-card">
+      <details className="admin-overview"><summary>Resumo do evento <span>{SUPPORT_ONLY_MODE ? `${stats.jogos} jogos · operação Suporte` : `${stats.jogos} jogos · ${stats.participantes} participantes · ${stats.palpites} palpites`}</span></summary><div className="stats-grid">
+        {!SUPPORT_ONLY_MODE ? <article className="stat-card">
           <span>Participantes</span>
           <strong>{stats.participantes}</strong>
-        </article>
+        </article> : null}
         <article className="stat-card">
           <span>Esportes</span>
           <strong>{stats.esportes}</strong>
@@ -1216,10 +1217,10 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
           <span>Jogos</span>
           <strong>{stats.jogos}</strong>
         </article>
-        <article className="stat-card">
+        {!SUPPORT_ONLY_MODE ? <article className="stat-card">
           <span>Palpites</span>
           <strong>{stats.palpites}</strong>
-        </article>
+        </article> : null}
         <article className="stat-card">
           <span>Abertos</span>
           <strong>{stats.abertos}</strong>
@@ -1886,14 +1887,14 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
           <button className="btn btn-primary" type="submit" disabled={saving}>
             {saving ? 'Salvando...' : form.id ? 'Salvar alterações' : 'Cadastrar jogo'}
           </button>
-          <button
+          {!SUPPORT_ONLY_MODE ? <button
             className="btn btn-outline"
             type="button"
             disabled={saving}
             onClick={() => runAdminAction(recalculateScores, 'Pontuação recalculada com sucesso.')}
           >
             Recalcular pontuação
-          </button>
+          </button> : null}
         </div>
       </form>
       ) : null}

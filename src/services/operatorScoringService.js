@@ -8,6 +8,7 @@ import { canRevealPredictionStats } from '../utils/predictionStats.js'
 import { aggregatePredictionStats, approvedParticipant, calculateRankingData, canonical, scoringGame } from '../../functions/domain/ranking.js'
 import { processRanking } from '../../functions/processor.js'
 import { getGameShift, resolveCompetitionShifts } from '../utils/schoolShifts.js'
+import { isQuotaExceeded, QUOTA_RETRY_DELAY_MS } from '../utils/firebaseErrors.js'
 
 const snapshots = new Map()
 let activeJob, requested = false
@@ -25,7 +26,7 @@ async function readCollection(name) {
   const target = collection(db, name), previous = snapshots.get(name)
   const fresh = await recoverCollection(previous, {
     readAll: () => getDocsFromServer(target),
-    readChanged: async (cursor) => mergeChangedSnapshots(await Promise.all((['users', 'predictions'].includes(name) ? ['updatedAt', 'scoreUpdatedAt'] : ['updatedAt']).map((field) => getDocsFromServer(query(target, where(field, '>=', cursor)))))),
+    readChanged: async (cursor) => mergeChangedSnapshots(await Promise.all((['users', 'predictions'].includes(name) ? ['updatedAt', 'scoreUpdatedAt'] : ['updatedAt']).map((field) => getDocsFromServer(query(target, where(field, '>', cursor)))))),
     readCount: async () => (await getCountFromServer(target)).data().count,
   })
   if (snapshots.get(name) === previous) snapshots.set(name, fresh)
@@ -114,6 +115,9 @@ export function recalculateWithOperator() {
     } while (requested)
     await updatePredictionStats(await readOperatorRankingData())
     return result
+  }).catch((error) => {
+    requested = false
+    throw error
   }).finally(() => {
     activeJob = null
     if (requested) { requested = false; void recalculateWithOperator().catch(() => {}) }
@@ -123,15 +127,23 @@ export function recalculateWithOperator() {
 
 // Only the organization session runs this; returning to it repairs interrupted work.
 export function startOperatorScoring() {
-  let stopped = false, timer, lastKey = ''
+  let stopped = false, timer, lastKey = '', quotaRetryAt = 0
   const loaded = new Set(), synced = new Set(), data = {}
   const check = () => {
-    if (stopped || loaded.size !== 3 || synced.size !== 3) return
+    if (stopped || Date.now() < quotaRetryAt || loaded.size !== 3 || synced.size !== 3) return
     const key = operatorScoringKey(data) + operatorStatsKey(data)
     if (key === lastKey) return
     lastKey = key
     clearTimeout(timer)
-    timer = setTimeout(() => { if (!stopped) void recalculateWithOperator().catch(() => { lastKey = ''; if (!stopped) timer = setTimeout(check, 3000) }) }, 200)
+    timer = setTimeout(() => {
+      if (stopped) return
+      void recalculateWithOperator().catch((error) => {
+        lastKey = ''
+        const delay = isQuotaExceeded(error) ? QUOTA_RETRY_DELAY_MS : 3000
+        if (isQuotaExceeded(error)) quotaRetryAt = Date.now() + delay
+        if (!stopped) timer = setTimeout(check, delay)
+      })
+    }, 200)
   }
   const stops = ['users', 'games', 'predictions'].map((name) => watchSnapshot(collection(db, name), (snapshot) => {
     data[name] = rows(snapshot); loaded.add(name)

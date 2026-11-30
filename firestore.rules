@@ -2,8 +2,17 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function supportOnlyMode() {
+      return true;
+    }
+
+    function isSupportAccount() {
+      return request.auth != null
+        && request.auth.token.get("email", "").lower() == "suporte@bolao-sesivinhedo.local";
+    }
+
     function signedIn() {
-      return request.auth != null;
+      return request.auth != null && (!supportOnlyMode() || isSupportAccount());
     }
 
     function currentUser() {
@@ -11,7 +20,7 @@ service cloud.firestore {
     }
 
     function isMaster() {
-      return signedIn() && currentUser().role == "master";
+      return signedIn() && (supportOnlyMode() ? isSupportAccount() : currentUser().role == "master");
     }
 
     function isParticipant() {

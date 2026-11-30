@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { COPY } from '../content/copy.js'
 import { useAuth } from '../context/useAuth.js'
+import { SUPPORT_ONLY_MODE } from '../config/eventAccess.js'
 
 export default function Login({ onNavigate, onSuccess }) {
   const { login } = useAuth()
-  const [form, setForm] = useState({ email: '', password: '' })
+  const [form, setForm] = useState({ email: SUPPORT_ONLY_MODE ? 'Suporte' : '', password: '' })
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(false)
   const consultationLogin = ['sesivinhedo', 'sesivinhedo@interclasse-sesivinhedo.local'].includes(form.email.trim().toLowerCase())
@@ -36,9 +37,9 @@ export default function Login({ onNavigate, onSuccess }) {
   return (
     <section className="auth-page">
       <div className="auth-card">
-        <span className="eyebrow">{consultationLogin ? 'Acesso somente para consulta' : COPY.auth.login.eyebrow}</span>
-        <h1>{consultationLogin ? 'Consultar o Interclasse' : COPY.auth.login.title}</h1>
-        <p>{consultationLogin ? 'Visualize calendário, chaveamento, simulador, regulamentos e estatísticas do Interclasse.' : COPY.auth.login.description}</p>
+        <span className="eyebrow">{SUPPORT_ONLY_MODE ? 'Operação do Interclasse' : consultationLogin ? 'Acesso somente para consulta' : COPY.auth.login.eyebrow}</span>
+        <h1>{SUPPORT_ONLY_MODE ? 'Acesso Suporte' : consultationLogin ? 'Consultar o Interclasse' : COPY.auth.login.title}</h1>
+        <p>{SUPPORT_ONLY_MODE ? 'O bolão, os cadastros e as consultas estão temporariamente suspensos. A organização pode entrar com a conta Suporte para operar os jogos e placares.' : consultationLogin ? 'Visualize calendário, chaveamento, simulador, regulamentos e estatísticas do Interclasse.' : COPY.auth.login.description}</p>
 
         <form className="form-stack" onSubmit={handleSubmit}>
           <label>
@@ -49,6 +50,7 @@ export default function Login({ onNavigate, onSuccess }) {
               onChange={(event) => updateField('email', event.target.value)}
               placeholder={COPY.auth.login.emailPlaceholder}
               autoComplete="username"
+              readOnly={SUPPORT_ONLY_MODE}
               required
             />
           </label>
@@ -71,7 +73,7 @@ export default function Login({ onNavigate, onSuccess }) {
           </button>
         </form>
 
-        {!consultationLogin ? <p className="auth-switch">
+        {!SUPPORT_ONLY_MODE && !consultationLogin ? <p className="auth-switch">
           {COPY.auth.login.switchText}
           <button type="button" onClick={() => onNavigate('cadastro')}>
             {COPY.actions.criarCadastro}

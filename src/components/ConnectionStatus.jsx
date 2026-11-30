@@ -12,6 +12,6 @@ export default function ConnectionStatus() {
   }, [])
   const visibleState = online ? state : 'offline'
   if (visibleState === 'idle') return null
-  const labels = { live: 'Atualizações em tempo real', offline: 'Sem internet · exibindo os últimos dados recebidos', reconnecting: 'Reconectando automaticamente · mantendo os últimos dados', syncing: 'Sincronizando com o servidor…' }
+  const labels = { live: 'Atualizações em tempo real', offline: 'Sem internet · exibindo os últimos dados recebidos', quota: 'Cota do Firebase esgotada · aguardando liberação para gravar e atualizar', reconnecting: 'Reconectando automaticamente · mantendo os últimos dados', syncing: 'Sincronizando com o servidor…' }
   return <div className={`site-connection site-connection-${visibleState}`} role="status"><span aria-hidden="true" />{labels[visibleState]}</div>
 }

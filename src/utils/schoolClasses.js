@@ -35,10 +35,11 @@ export function schoolClassPlan(sport, teams = []) {
 
 // One atomic operation per sport. Stable IDs and a version marker make retries safe.
 export async function synchronizeSchoolClasses(store) {
-  const [sports, initialTeams] = await Promise.all([store.list('sports'), store.list('teams')])
   const result = { sports: 0, created: 0, updated: 0 }
+  const sports = (await store.list('sports')).filter((sport) => isSportAvailable(sport) && !(Number(sport.schoolClassesVersion) >= SCHOOL_CLASSES_VERSION))
+  if (!sports.length) return result
+  const initialTeams = await store.list('teams')
   for (const sport of sports) {
-    if (!isSportAvailable(sport)) continue
     const initial = initialTeams.filter((team) => (team.sportId || team.esporteId) === sport.id)
     const paths = [...new Set([...SCHOOL_CLASSES.map((item) => schoolClassTeamId(sport.id, item.code)), ...initial.map((team) => team.id)])]
     const outcome = await store.runTransaction(async (transaction) => {
