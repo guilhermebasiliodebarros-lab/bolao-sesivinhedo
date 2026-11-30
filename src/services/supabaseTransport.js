@@ -1,0 +1,88 @@
+import { QUOTA_RETRY_DELAY_MS } from '../utils/firebaseErrors.js'
+
+const failure = (code, message) => Object.assign(new Error(message), { code })
+export function createSupabaseTransport({ url, publishableKey, getToken, request = globalThis.fetch, environment = {} }) {
+  if (!/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(url) || !publishableKey.startsWith('sb_publishable_')) throw new Error('Configure o endereço e a chave publicável do Supabase.')
+  const later = environment.setTimeout || globalThis.setTimeout
+  const cancel = environment.clearTimeout || globalThis.clearTimeout
+  const visible = () => environment.visible?.() ?? !globalThis.document?.hidden
+  const online = () => environment.online?.() ?? globalThis.navigator?.onLine !== false
+  const watchers = new Set()
+  let state, revision, timer, pending
+
+  async function rpc(name, body) {
+    const token = await getToken()
+    if (!token) throw failure('permission-denied', 'Entre com a conta Suporte para acessar os jogos.')
+    let response
+    try {
+      response = await request(new URL(`/rest/v1/rpc/${name}`, url), {
+        method: 'POST', headers: { apikey: publishableKey, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(20000), cache: 'no-store',
+      })
+    } catch { throw failure('unavailable', 'Não foi possível confirmar a operação no servidor. Confira a conexão e o placar antes de tentar novamente.') }
+    if (!response.ok) {
+      const code = [401, 403].includes(response.status) ? 'permission-denied' : response.status === 429 ? 'resource-exhausted' : 'unavailable'
+      throw failure(code, code === 'permission-denied' ? 'Acesso ao banco permitido somente à conta Suporte. Saia e entre novamente para atualizar o login.' : 'O Supabase não concluiu a operação. Confira o placar e tente novamente.')
+    }
+    return response.json()
+  }
+
+  const read = (parameters = {}) => rpc('interclasse_read_documents', { p_keys: null, p_prefix: null, p_since: null, p_expected: null, ...parameters })
+  function schedule(delay = 2000) {
+    cancel(timer)
+    if (watchers.size) timer = later(() => { void poll() }, delay)
+  }
+  async function poll() {
+    if (pending) return pending
+    if (!watchers.size || !visible() || !online()) { schedule(); return }
+    pending = (async () => {
+      let delay = 2000
+      try {
+        const next = await read({ p_since: revision ?? null })
+        if (revision == null || BigInt(next.etag) >= BigInt(revision)) {
+          const changed = revision !== next.etag || state === undefined
+          state = next.incremental ? { ...state, ...next.value } : next.value
+          for (const key of next.deleted || []) delete state[key]
+          revision = next.etag
+          if (changed) watchers.forEach((watcher) => watcher.next(state))
+        }
+      } catch (error) {
+        if (error.code === 'resource-exhausted') delay = QUOTA_RETRY_DELAY_MS
+        watchers.forEach((watcher) => watcher.failed?.(error))
+      } finally { pending = undefined; schedule(delay) }
+    })()
+    return pending
+  }
+
+  return {
+    incrementalTransactions: true,
+    async request(path = '', options = {}, filters = {}) {
+      const key = path ? path.slice(1) : null
+      const next = await read({ p_keys: key ? [key] : options.headers?.['X-Firebase-ETag'] ? [] : null, p_prefix: filters.startAt || null })
+      return { etag: next.etag, value: key ? next.value[key] : next.value }
+    },
+    async transactionDocuments(keys, expected) {
+      const result = await read({ p_keys: keys, p_expected: expected })
+      if (result.conflict) throw failure('snapshot-changed', 'A partida mudou durante a operação.')
+      return result.value
+    },
+    async commitChanges(expected, changes) {
+      const result = await rpc('interclasse_commit_documents', { p_expected: expected, p_changes: changes })
+      if (!result.conflict && watchers.size) {
+        if (pending) await pending
+        await poll()
+      }
+      return result
+    },
+    listen(next, failed) {
+      const watcher = { next, failed }
+      watchers.add(watcher)
+      if (state !== undefined) next(state)
+      if (watchers.size === 1) void poll()
+      return () => {
+        watchers.delete(watcher)
+        if (!watchers.size) { cancel(timer); state = undefined; revision = undefined }
+      }
+    },
+  }
+}
