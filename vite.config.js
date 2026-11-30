@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { randomUUID } from 'node:crypto'
+import { resolveDatabaseSettings } from './src/config/databaseSettings.js'
 
 const buildId = randomUUID()
 
@@ -29,10 +30,8 @@ export default defineConfig({
         if (missing.length) {
           throw new Error(`Configure o Firebase em .env.local antes de publicar. Faltam: ${missing.join(', ')}`)
         }
-        if (config.env.VITE_DATABASE_BACKEND === 'realtime' && !/^https:\/\/[a-z0-9.-]+\.(firebaseio\.com|firebasedatabase\.app)\/?$/.test(config.env.VITE_FIREBASE_DATABASE_URL || '')) {
-          throw new Error('Configure VITE_FIREBASE_DATABASE_URL com o endereço HTTPS do Realtime Database antes de publicar.')
-        }
-        if (config.env.VITE_DATABASE_BACKEND === 'supabase' && (!/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(config.env.VITE_SUPABASE_URL || '') || !config.env.VITE_SUPABASE_PUBLISHABLE_KEY?.startsWith('sb_publishable_'))) {
+        const database = resolveDatabaseSettings({ ...config.env, PROD: true })
+        if (!/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(database.supabaseUrl) || !database.supabasePublishableKey.startsWith('sb_publishable_')) {
           throw new Error('Configure VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY antes de publicar. Use somente a chave publicável no site.')
         }
       },

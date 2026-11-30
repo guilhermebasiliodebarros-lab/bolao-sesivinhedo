@@ -36,6 +36,10 @@ Use **Iniciar-Ensaio.cmd** ou `npm run ensaio` para praticar com autenticação,
 
 Com o ensaio aberto, `npm run validar:ensaio` repete o fluxo integrado pela interface. `npm run ensaio:reiniciar` restaura os dados fictícios. Veja o [guia de ensaio e operação](docs/guia-ensaio-e-operacao.md) e o [relatório de preparação](docs/validacao-completa-2026-11-13.md).
 
+## Operação e publicação atuais
+
+O site oficial é publicado no **Cloudflare Pages**, em https://bolao-sesivinhedo.pages.dev. Os dados de produção usam o **Supabase Interclasse**, com acesso exclusivo da conta Suporte. O Firebase Authentication mantém o login; Firestore e Cloud Functions ficam desconectados nesta operação. Veja [como publicar e conferir a versão oficial](docs/publicacao-cloudflare.md).
+
 ## Configuração do Firebase
 
 1. Crie um projeto no Firebase Console.

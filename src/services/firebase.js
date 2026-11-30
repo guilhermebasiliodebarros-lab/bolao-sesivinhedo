@@ -3,6 +3,7 @@ import { connectAuthEmulator, getAuth } from 'firebase/auth'
 import { connectFirestoreEmulator, initializeFirestore } from 'firebase/firestore'
 import { connectFunctionsEmulator, getFunctions } from 'firebase/functions'
 import { isRehearsal, REHEARSAL_PROJECT } from '../config/rehearsal.js'
+import { usesSupabase } from '../config/database.js'
 
 const firebaseConfig = isRehearsal ? {
   apiKey: 'demo-interclasse-key', authDomain: `${REHEARSAL_PROJECT}.firebaseapp.com`, projectId: REHEARSAL_PROJECT,
@@ -32,9 +33,9 @@ export const isFirebaseConfigured = missingFirebaseConfig.length === 0
 
 export const app = isFirebaseConfigured ? initializeApp(firebaseConfig) : null
 export const auth = app ? getAuth(app) : null
-export const cloudFunctions = app ? getFunctions(app, 'southamerica-east1') : null
+export const cloudFunctions = app && !usesSupabase ? getFunctions(app, 'southamerica-east1') : null
 // School networks may buffer streaming responses. Long polling keeps remote displays current.
-export const db = app ? initializeFirestore(app, {
+export const db = app ? usesSupabase ? { app } : initializeFirestore(app, {
   experimentalForceLongPolling: true,
   experimentalLongPollingOptions: { timeoutSeconds: 10 },
 }) : null

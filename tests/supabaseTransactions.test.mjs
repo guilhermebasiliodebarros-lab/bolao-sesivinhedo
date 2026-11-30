@@ -5,15 +5,17 @@ import { documentKey, encodeDocument, decodeDocument } from '../src/utils/realti
 
 registerHooks({
   resolve(specifier, context, next) {
+    if (specifier === './firebase.js' && context.parentURL?.includes('/services/')) return { url: 'test:supabase-firebase', shortCircuit: true }
+    if (specifier === '../config/database.js') return { url: 'test:supabase-config', shortCircuit: true }
     if (context.parentURL?.endsWith('/services/realtimeDatabase.js')) {
       if (specifier === 'firebase/auth') return { url: 'test:supabase-auth', shortCircuit: true }
-      if (specifier === '../config/database.js') return { url: 'test:supabase-config', shortCircuit: true }
     }
     return next(specifier, context)
   },
   load(url, context, next) {
     if (url === 'test:supabase-auth') return { format: 'module', source: "export const getAuth = () => ({ currentUser: { getIdTokenResult: async () => ({claims:{role:'authenticated'},token:'test-token'}) } })", shortCircuit: true }
-    if (url === 'test:supabase-config') return { format: 'module', source: "export const usesSupabase=true; export const usesDatabaseEmulator=false; export const realtimeDatabaseUrl=''; export const supabaseUrl='https://test.supabase.co'; export const supabasePublishableKey='sb_publishable_test'", shortCircuit: true }
+    if (url === 'test:supabase-firebase') return { format: 'module', source: 'export const db = globalThis.__supabaseTestDatabase; export const auth = {currentUser: {uid:"support-test"}}', shortCircuit: true }
+    if (url === 'test:supabase-config') return { format: 'module', source: "export const usesSupabase=true; export const usesRealtimeDatabase=false; export const usesDatabaseEmulator=false; export const realtimeDatabaseUrl=''; export const supabaseUrl='https://test.supabase.co'; export const supabasePublishableKey='sb_publishable_test'", shortCircuit: true }
     return next(url, context)
   },
 })
@@ -71,4 +73,44 @@ test('a denied Supabase write fails without returning a successful score', async
     await assert.rejects(runTransaction(database, async (transaction) => { transaction.set(doc(database, 'games', 'new-match'), { liveScoreA: 1 }) }), { code: 'permission-denied' })
     assert.equal(writes, 1)
   } finally { globalThis.fetch = originalFetch }
+})
+
+test('resuming a basketball clock then scoring persists both changes through the Supabase service', async () => {
+  const path = 'games/basketball', key = documentKey(path)
+  const documents = new Map([[key, { path, value: encodeDocument({
+    esporteNome: 'Basquete', sportId: 'basketball', scoringMode: 'points', timeA: '8º A', timeB: '8º B',
+    status: 'encerrado', liveStatus: 'live', startedAt: new Date('2026-11-30T12:00:00Z'),
+    liveScoreA: 7, liveScoreB: 4, scoreRevision: 2,
+    clock: { elapsedMs: 5000, runningSince: null, revision: 3 },
+  }) }]])
+  let revision = 0
+  const calls = [], originalFetch = globalThis.fetch
+  globalThis.__supabaseTestDatabase = { app: {} }
+  globalThis.fetch = async (url, options) => {
+    assert.equal(new URL(url).hostname, 'test.supabase.co', 'clock and score requests must never reach Firebase')
+    const body = JSON.parse(options.body)
+    calls.push({ url: String(url), body })
+    if (String(url).endsWith('/interclasse_read_documents')) return Response.json({ etag: String(revision), value: Object.fromEntries(body.p_keys.filter((item) => documents.has(item)).map((item) => [item, documents.get(item)])) })
+    assert.equal(body.p_expected, String(revision))
+    for (const change of body.p_changes) documents.set(change.key, { path: change.path, value: change.value })
+    revision++
+    return Response.json({ etag: String(revision) })
+  }
+  try {
+    const { controlMatchClock, recordLiveEvent } = await import('../src/services/firestoreService.js')
+    await controlMatchClock({ gameId: 'basketball', action: 'resume', expectedRevision: 3 })
+    await recordLiveEvent({ gameId: 'basketball', requestId: 'basketball-resume-point', side: 'A', value: 3, expectedScoreRevision: 2 })
+    const saved = decodeDocument(documents.get(key).value)
+    assert.equal(saved.liveScoreA, 10)
+    assert.equal(saved.liveScoreB, 4)
+    assert.equal(saved.scoreRevision, 3)
+    assert.equal(saved.clock.revision, 4)
+    assert.equal(saved.clock.elapsedMs, 5000)
+    assert(saved.clock.runningSince)
+    assert(documents.has(documentKey('games/basketball/events/basketball-resume-point')))
+    assert.equal(calls.filter((call) => call.body.p_changes).length, 2)
+  } finally {
+    globalThis.fetch = originalFetch
+    delete globalThis.__supabaseTestDatabase
+  }
 })
