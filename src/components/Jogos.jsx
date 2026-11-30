@@ -1,5 +1,4 @@
 import ShiftSelector from './ShiftSelector.jsx'
-import usePredictionClock from '../hooks/usePredictionClock.js'
 import useSearchFocus from '../hooks/useSearchFocus.js'
 import { getGameShift } from '../utils/schoolShifts.js'
 import { useEffect, useMemo, useState } from 'react'
@@ -28,7 +27,6 @@ const filters = [
 export default function Jogos({ onNavigate, onQuickMode, focusTarget }) {
   const { user, isParticipant, isMaster } = useAuth()
   const [games, setGames] = useState([])
-  const now = usePredictionClock(games)
   const [predictions, setPredictions] = useState([])
   const [predictionUser, setPredictionUser] = useState(null)
   const [activeFilter, setActiveFilter] = useState(ALL_ITEMS_FILTER)
@@ -63,7 +61,7 @@ export default function Jogos({ onNavigate, onQuickMode, focusTarget }) {
   const predictionsByGame = useMemo(() => {
     return new Map((user && predictionUser === user.uid ? predictions : []).map((prediction) => [prediction.gameId, prediction]))
   }, [predictions, predictionUser, user])
-  const openGamesAll = useMemo(() => games.filter((game) => canEditPrediction(game, now)), [games, now])
+  const openGamesAll = useMemo(() => games.filter(canEditPrediction), [games])
   const pendingOpenGames = useMemo(
     () => openGamesAll.filter((game) => !predictionsByGame.has(game.id)),
     [openGamesAll, predictionsByGame],
@@ -77,11 +75,11 @@ export default function Jogos({ onNavigate, onQuickMode, focusTarget }) {
       postponed: sportGames.filter((game) => getMatchCondition(game) === 'postponed').length,
       cancelled: sportGames.filter((game) => getMatchCondition(game) === 'cancelled').length,
       walkover: sportGames.filter((game) => getMatchCondition(game) === 'walkover').length,
-      [GAME_STATUS.OPEN]: sportGames.filter((game) => canEditPrediction(game, now)).length,
-      [GAME_STATUS.CLOSED]: sportGames.filter((game) => game.status === GAME_STATUS.CLOSED || (game.status === GAME_STATUS.OPEN && !canEditPrediction(game, now))).length,
+      [GAME_STATUS.OPEN]: sportGames.filter(canEditPrediction).length,
+      [GAME_STATUS.CLOSED]: sportGames.filter((game) => game.status === GAME_STATUS.CLOSED || (game.status === GAME_STATUS.OPEN && !canEditPrediction(game))).length,
       [GAME_STATUS.FINISHED]: sportGames.filter((game) => game.status === GAME_STATUS.FINISHED).length,
     }),
-    [sportGames, now],
+    [sportGames],
   )
   const guessedOpenGames = Math.max(openGamesAll.length - pendingOpenGames.length, 0)
   const guessProgress = openGamesAll.length ? Math.round((guessedOpenGames / openGamesAll.length) * 100) : 0
@@ -89,14 +87,14 @@ export default function Jogos({ onNavigate, onQuickMode, focusTarget }) {
   const phaseOptions = useMemo(() => getUniqueGamePhases(games), [games])
   const visibleGames = useMemo(() => {
     return games.filter((game) => {
-      const matchesStatus = activeFilter === ALL_ITEMS_FILTER || (activeFilter === GAME_STATUS.OPEN ? canEditPrediction(game, now) : activeFilter === GAME_STATUS.CLOSED ? game.status === GAME_STATUS.CLOSED || (game.status === GAME_STATUS.OPEN && !canEditPrediction(game, now)) : activeFilter === 'ao-vivo' ? getMatchState(game) === MATCH_STATE.LIVE : ['postponed', 'cancelled', 'walkover'].includes(activeFilter) ? getMatchCondition(game) === activeFilter : game.status === activeFilter)
+      const matchesStatus = activeFilter === ALL_ITEMS_FILTER || (activeFilter === GAME_STATUS.OPEN ? canEditPrediction(game) : activeFilter === GAME_STATUS.CLOSED ? game.status === GAME_STATUS.CLOSED || (game.status === GAME_STATUS.OPEN && !canEditPrediction(game)) : activeFilter === 'ao-vivo' ? getMatchState(game) === MATCH_STATE.LIVE : ['postponed', 'cancelled', 'walkover'].includes(activeFilter) ? getMatchCondition(game) === activeFilter : game.status === activeFilter)
       const matchesSport =
         sportFilter === ALL_ITEMS_FILTER || game.sportId === sportFilter || game.esporteNome === sportFilter
       const matchesPhase = phaseFilter === ALL_ITEMS_FILTER || game.fase === phaseFilter
 
       return (!turno || getGameShift(game) === turno) && (!focusedGame || game.id === focusedGame) && matchesStatus && matchesSport && matchesPhase && gameMatchesSearch(game, searchTerm)
     })
-  }, [activeFilter, games, phaseFilter, searchTerm, sportFilter, now, focusedGame, turno])
+  }, [activeFilter, games, phaseFilter, searchTerm, sportFilter, focusedGame, turno])
   useSearchFocus(focusedGame, !loading && (!isParticipant || predictionUser === user?.uid), 'game-')
   const groupedGames = useMemo(() => groupPredictionGames(visibleGames), [visibleGames])
 
@@ -110,7 +108,7 @@ export default function Jogos({ onNavigate, onQuickMode, focusTarget }) {
         <div>
           <span className="eyebrow">Jogos e palpites</span>
           <h1>Calendário de jogos</h1>
-          <p>Envie ou altere seus palpites até 5 minutos antes de cada jogo.</p>
+          <p>Envie ou altere seus palpites até a comissão iniciar a partida.</p>
         </div>
         {!user ? (
           <button className="btn btn-primary" type="button" onClick={() => onNavigate('login')}>

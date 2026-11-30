@@ -77,12 +77,16 @@ service cloud.firestore {
         && value.updatedAt == request.time;
     }
 
+    function predictionsLockedByMatch(game) {
+      return game.get("predictionsLocked", false) == true
+        || game.get("startedAt", null) != null
+        || game.get("liveStatus", "") in ["live", "finished"]
+        || game.get("status", "") in ["finalizado", "finished"];
+    }
+
     function publicPredictionStatsOpen(gameId) {
       let game = get(/databases/$(database)/documents/games/$(gameId)).data;
-      return game.get("matchCondition", "normal") == "normal"
-        && (game.get("status", "") in ["finalizado", "finished"] || game.get("startedAt", null) != null
-          || (game.get("limitePalpites", null) is timestamp && request.time >= game.limitePalpites
-            && (!(game.get("dataHora", null) is timestamp) || request.time >= game.dataHora - duration.value(5, "m"))));
+      return game.get("matchCondition", "normal") == "normal" && predictionsLockedByMatch(game);
     }
 
     function validRegistrationReview() {
@@ -100,15 +104,15 @@ service cloud.firestore {
 
     function gameAcceptsPredictions(gameId) {
       let game = get(/databases/$(database)/documents/games/$(gameId)).data;
+      let date = game.get("dataHora", null);
+      let scheduled = date == null || date == "" ? game.get("dateTime", null) : date;
 
-      return game.status == "aberto"
-        && (!game.keys().hasAny(["deletionPending"]) || game.deletionPending == null)
-        && (!game.keys().hasAny(["matchCondition"]) || game.matchCondition == "normal")
-        && (!game.keys().hasAny(["liveStatus"]) || game.liveStatus != "live")
-        && (!game.keys().hasAny(["startedAt"]) || game.startedAt == null)
-        && game.keys().hasAny(["limitePalpites"])
-        && game.limitePalpites is timestamp
-        && request.time < game.limitePalpites;
+      return game.get("status", "") in ["aberto", "open"]
+        && game.get("deletionPending", null) == null
+        && game.get("matchCondition", "normal") == "normal"
+        && !predictionsLockedByMatch(game)
+        && (scheduled is timestamp || (scheduled is string
+          && scheduled.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?(Z|[+-][0-9]{2}:[0-9]{2})?$")));
     }
 
     function gameCanReceiveRecords(gameId) {

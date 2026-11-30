@@ -3,8 +3,8 @@ import { subscribePredictionStats } from '../services/bolaoService.js'
 import { canRevealPredictionStats, predictionPercentages } from '../utils/predictionStats.js'
 import './PredictionStats.css'
 
-export default function PredictionStats({ game, now = new Date() }) {
-  const allowed = canRevealPredictionStats(game, now)
+export default function PredictionStats({ game }) {
+  const allowed = canRevealPredictionStats(game)
   const [feed, setFeed] = useState({ gameId: '', data: null, loaded: false, error: '' })
   useEffect(() => {
     if (!allowed) return

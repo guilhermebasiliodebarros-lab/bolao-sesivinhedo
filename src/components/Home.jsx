@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import usePredictionClock from '../hooks/usePredictionClock.js'
+import useScheduleClock from '../hooks/useScheduleClock.js'
 import heroImage from '../assets/bolao-hero.webp'
 import { COPY } from '../content/copy.js'
 import { canEditPrediction, subscribeGames } from '../services/bolaoService.js'
@@ -23,12 +23,12 @@ export default function Home({ onNavigate }) {
   const [games, setGames] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const now = usePredictionClock(games)
+  const now = useScheduleClock(games)
 
   useEffect(() => subscribeGames((items) => { setGames(items); setLoading(false); setError('') }, setError), [])
 
   const overview = useMemo(() => eventOverview(games, now), [games, now])
-  const openCount = games.filter((game) => canEditPrediction(game, now)).length
+  const openCount = games.filter(canEditPrediction).length
   const spotlight = overview.live[0] || overview.upcoming[0]
   const isLive = overview.live.length > 0
   const spotlightView = isLive ? 'tv' : 'calendario'
@@ -79,7 +79,7 @@ export default function Home({ onNavigate }) {
       </section>
 
       <section className="event-predictions" aria-labelledby="event-predictions-title">
-        <div><span className="eyebrow">Seu palpite também entra em jogo</span><h2 id="event-predictions-title">Uma disputa a mais para acompanhar.</h2><p>Registre seus palpites até cinco minutos antes de cada partida e acompanhe sua pontuação no ranking.</p><button type="button" className="btn btn-primary" onClick={() => onNavigate('login')}>Participar do bolão <span aria-hidden="true">→</span></button></div>
+        <div><span className="eyebrow">Seu palpite também entra em jogo</span><h2 id="event-predictions-title">Uma disputa a mais para acompanhar.</h2><p>Registre seus palpites até a comissão iniciar cada partida e acompanhe sua pontuação no ranking.</p><button type="button" className="btn btn-primary" onClick={() => onNavigate('login')}>Participar do bolão <span aria-hidden="true">→</span></button></div>
         <div className="event-prediction-steps">{COPY.home.cards.map((card) => <article key={card.number}><span>{card.number}</span><div><h3>{card.title}</h3><p>{card.description}</p></div></article>)}</div>
       </section>
     </section>

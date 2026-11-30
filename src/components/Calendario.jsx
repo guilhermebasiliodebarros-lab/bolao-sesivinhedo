@@ -1,7 +1,7 @@
 import ShiftSelector from './ShiftSelector.jsx'
 import { getGameShift } from '../utils/schoolShifts.js'
 import { useEffect, useMemo, useState } from 'react'
-import usePredictionClock from '../hooks/usePredictionClock.js'
+import useScheduleClock from '../hooks/useScheduleClock.js'
 import useSearchFocus from '../hooks/useSearchFocus.js'
 import { useAuth } from '../context/useAuth.js'
 import {
@@ -85,7 +85,7 @@ export default function Calendario({ onNavigate, focusTarget }) {
   const [groupMode, setGroupMode] = useState('day')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const now = usePredictionClock(games)
+  const now = useScheduleClock(games)
 
   useEffect(() => {
     const unsubscribe = subscribeGames(
@@ -124,7 +124,7 @@ export default function Calendario({ onNavigate, focusTarget }) {
     return groupGamesByTournament(games.filter((game) => ids.has(game.tournamentId)))
   }, [games, visibleGames])
   const predictionsByGame = useMemo(() => new Map((user && isParticipant ? predictions : []).map((prediction) => [prediction.gameId, prediction])), [isParticipant, predictions, user])
-  const pendingGuessCount = isParticipant ? games.filter((game) => canEditPrediction(game, now) && !predictionsByGame.has(game.id)).length : Number.NaN
+  const pendingGuessCount = isParticipant ? games.filter((game) => canEditPrediction(game) && !predictionsByGame.has(game.id)).length : Number.NaN
   const statusCounts = useMemo(() => Object.fromEntries(CALENDAR_STATES.map((state) => [state.id, filteredGames.filter((game) => !state.id || getMatchState(game) === state.id).length])), [filteredGames])
   const hasFilters = Boolean(sportFilter !== ALL_ITEMS_FILTER || turno || phaseFilter !== ALL_ITEMS_FILTER || searchTerm || dayFilter || stateFilter || venueFilter)
   const clearFilters = () => { setFocusedGame(''); setSportFilter(ALL_ITEMS_FILTER); setTurno(''); setPhaseFilter(ALL_ITEMS_FILTER); setSearchTerm(''); setDayFilter(''); setStateFilter(''); setVenueFilter('') }

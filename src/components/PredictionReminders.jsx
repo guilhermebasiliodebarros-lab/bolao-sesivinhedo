@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { subscribeGames, subscribeUserPredictions } from '../services/bolaoService.js'
-import usePredictionClock from '../hooks/usePredictionClock.js'
+import useScheduleClock from '../hooks/useScheduleClock.js'
 import { claimReminder, reminderCandidates, reminderId, reminderPreferenceKey } from '../utils/predictionReminders.js'
 import { readPreference, writePreference } from '../utils/preferences.js'
-import { automaticPredictionDeadline } from '../utils/predictionDeadline.js'
 import { formatDateTime } from '../utils/format.js'
 
 export default function PredictionReminders({ userId, showSettings, onNavigate }) {
@@ -16,7 +15,7 @@ export default function PredictionReminders({ userId, showSettings, onNavigate }
   const [error, setError] = useState('')
   const [permission, setPermission] = useState(() => 'Notification' in window ? Notification.permission : 'unsupported')
   const seen = useRef(new Set())
-  const now = usePredictionClock(lead ? games : [])
+  const now = useScheduleClock(lead ? games : [])
   useEffect(() => {
     if (!lead) return
     const failed = (message) => setError(message)
@@ -37,7 +36,7 @@ export default function PredictionReminders({ userId, showSettings, onNavigate }
           setNotices((current) => [...current, id])
           if ('Notification' in window && Notification.permission === 'granted') {
             try {
-              const notification = new Notification('Seu palpite ainda não foi enviado', { body: `${game.timeA} × ${game.timeB} · ${game.esporteNome}. Fecha em ${formatDateTime(automaticPredictionDeadline(game))}.`, tag: `${key}:${id}`, icon: '/logo-interclasse.webp' })
+              const notification = new Notification('Seu palpite ainda não foi enviado', { body: `${game.timeA} × ${game.timeB} · ${game.esporteNome}. Jogo previsto para ${formatDateTime(game.dataHora)}.`, tag: `${key}:${id}`, icon: '/logo-interclasse.webp' })
               notification.onclick = () => { window.focus(); onNavigate('jogos'); notification.close() }
             } catch { /* Some mobile browsers only support service-worker notifications. */ }
           }
@@ -57,12 +56,12 @@ export default function PredictionReminders({ userId, showSettings, onNavigate }
   const pending = lead ? reminderCandidates(games, predictions, now, lead).filter((game) => notices.includes(reminderId(game))) : []
   return <div className="participant-reminders">
     {showSettings ? <section className="reminder-settings" aria-label="Lembretes de palpites">
-      <div><strong>Lembretes de palpites</strong><p>Avise antes do fechamento, que ocorre 5 minutos antes do jogo. Funciona enquanto o site estiver aberto neste navegador.</p></div>
-      <label>Quando avisar<select value={lead} onChange={(event) => changeLead(Number(event.target.value))}><option value="0">Desativados</option>{[5, 10, 15].map((minutes) => <option key={minutes} value={minutes}>{minutes} min antes de fechar</option>)}</select></label>
+      <div><strong>Lembretes de palpites</strong><p>Receba um aviso antes do horário previsto enquanto o site estiver aberto neste navegador.</p></div>
+      <label>Quando avisar<select value={lead} onChange={(event) => changeLead(Number(event.target.value))}><option value="0">Desativados</option>{[5, 10, 15].map((minutes) => <option key={minutes} value={minutes}>{minutes} min antes do horário previsto</option>)}</select></label>
       {lead > 0 && permission === 'default' ? <button type="button" className="btn btn-secondary" onClick={requestPermission}>Permitir avisos do navegador</button> : null}
       {lead ? <small>{permission === 'granted' ? 'Avisos na página e no navegador ativados.' : 'Avisos na página ativados.'}{permission === 'denied' ? ' As notificações do navegador estão bloqueadas nas configurações dele.' : ''}</small> : null}
       {lead > 0 && error ? <p role="status">Aguardando conexão para conferir os palpites. {error}</p> : null}
     </section> : null}
-    {pending.length ? <aside className="prediction-reminder-banner" role="status"><div><strong>Falta enviar seu palpite!</strong><p>{pending.slice(0, 3).map((game) => `${game.timeA} × ${game.timeB} (${game.esporteNome})`).join(' · ')}{pending.length > 3 ? ` e mais ${pending.length - 3} jogo(s)` : ''}. O prazo está terminando.</p></div><button type="button" className="btn btn-primary" onClick={() => onNavigate('jogos')}>Fazer meus palpites</button><button type="button" className="btn btn-secondary" onClick={() => setNotices([])}>Dispensar aviso</button></aside> : null}
+    {pending.length ? <aside className="prediction-reminder-banner" role="status"><div><strong>Falta enviar seu palpite!</strong><p>{pending.slice(0, 3).map((game) => `${game.timeA} × ${game.timeB} (${game.esporteNome})`).join(' · ')}{pending.length > 3 ? ` e mais ${pending.length - 3} jogo(s)` : ''}. Envie antes de a partida começar.</p></div><button type="button" className="btn btn-primary" onClick={() => onNavigate('jogos')}>Fazer meus palpites</button><button type="button" className="btn btn-secondary" onClick={() => setNotices([])}>Dispensar aviso</button></aside> : null}
   </div>
 }

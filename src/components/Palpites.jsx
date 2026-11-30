@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react'
-import usePredictionClock from '../hooks/usePredictionClock.js'
 import { getMatchCondition, isPredictionVoided } from '../utils/match.js'
 import { useAuth } from '../context/useAuth.js'
 import { canEditPrediction, GAME_STATUS, subscribeGames, subscribeUserPredictions } from '../services/bolaoService.js'
@@ -15,7 +14,6 @@ import { getMatchState, MATCH_STATE } from '../utils/match.js'
 export default function Palpites({ onNavigate }) {
   const { user, isParticipant } = useAuth()
   const [games, setGames] = useState([])
-  const now = usePredictionClock(games)
   const [predictions, setPredictions] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -44,7 +42,7 @@ export default function Palpites({ onNavigate }) {
     return new Map(games.map((game) => [game.id, game]))
   }, [games])
   const predictionsByGame = useMemo(() => new Map(predictions.map((prediction) => [prediction.gameId, prediction])), [predictions])
-  const pendingGuessCount = games.filter((game) => canEditPrediction(game, now) && !predictionsByGame.has(game.id)).length
+  const pendingGuessCount = games.filter((game) => canEditPrediction(game) && !predictionsByGame.has(game.id)).length
 
   if (!user) {
     return null

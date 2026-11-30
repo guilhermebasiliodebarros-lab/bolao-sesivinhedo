@@ -3,7 +3,6 @@ import { SCHOOL_CLASSES, schoolClassCode } from './schoolClasses.js'
 import { getGameShift, getTeamShift } from './schoolShifts.js'
 import { getSportProfile } from './sportRules.js'
 import { getMatchState, MATCH_STATE } from './match.js'
-import { automaticPredictionDeadline } from './predictionDeadline.js'
 import { eventDate } from './tvSchedule.js'
 import { buildScheduleChange } from './scheduleNotices.js'
 
@@ -17,7 +16,7 @@ const at = (date, time) => {
 }
 const canonical = (value) => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' && !(value instanceof Date) ? Object.fromEntries(Object.keys(value).sort().map((name) => [name, canonical(value[name])])) : value
 const same = (a, b) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b))
-const sameField = (field, a, b) => ['dataHora', 'limitePalpites', 'dataHoraFim'].includes(field) ? eventDate(a).getTime() === eventDate(b).getTime() : same(a, b)
+const sameField = (field, a, b) => ['dataHora', 'dataHoraFim'].includes(field) ? eventDate(a).getTime() === eventDate(b).getTime() : same(a, b)
 const one = (items, label) => {
   if (items.length > 1) throw new Error(`Mais de um cadastro corresponde a ${label}. Confira antes de importar.`)
   return items[0]
@@ -130,7 +129,7 @@ export function buildOfficialSchedulePlan({ sports, teams, games, predictions = 
       qualifierGroupA: row.semifinal ? `Grupo ${row.a}` : '', qualifierGroupB: row.semifinal ? `Grupo ${row.b}` : '',
       qualifierSeedA: row.semifinal ? timeA : '', qualifierSeedB: row.semifinal ? timeB : '',
       nextGameId: row.semifinal ? idFor(row, 'F') : '', nextGameSlot: row.semifinal ? row.phase === 'S1' ? 'A' : 'B' : '', placement: '',
-      dataHora: row.begins, dataHoraFim: row.ends, limitePalpites: automaticPredictionDeadline({ dataHora: row.begins }), durationMinutes: row.durationMinutes,
+      dataHora: row.begins, dataHoraFim: row.ends, durationMinutes: row.durationMinutes,
       venue: row.area ? 'Quadra' : current?.venue || '', venueArea: row.area ? halfCourt : current?.venueArea || '',
       status: predictionPolicy === 'open-defined' ? row.group ? 'aberto' : 'encerrado' : current?.status || 'encerrado',
       liveStatus: 'scheduled', matchCondition: 'normal', placarA: null, placarB: null, preparation: null,

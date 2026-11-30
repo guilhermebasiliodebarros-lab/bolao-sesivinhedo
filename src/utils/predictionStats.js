@@ -1,13 +1,8 @@
 import { getMatchCondition } from './match.js'
-import { automaticPredictionDeadline } from './predictionDeadline.js'
-import { eventDate } from './tvSchedule.js'
+import { predictionsLockedByMatch } from './predictionAvailability.js'
 
-export function canRevealPredictionStats(game, now = new Date()) {
-  if (getMatchCondition(game) !== 'normal') return false
-  if (game.startedAt || ['finalizado', 'finished'].includes(game.status)) return true
-  const automatic = automaticPredictionDeadline(game), stored = eventDate(game.limitePalpites)
-  const deadline = Number.isFinite(stored.getTime()) ? Math.max(stored.getTime(), automatic?.getTime() || 0) : Infinity
-  return now.getTime() >= deadline
+export function canRevealPredictionStats(game) {
+  return getMatchCondition(game) === 'normal' && predictionsLockedByMatch(game)
 }
 
 export function predictionPercentages(stats) {

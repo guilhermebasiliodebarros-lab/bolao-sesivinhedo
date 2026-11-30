@@ -10,8 +10,8 @@ export function operatorScoringKey({ users, games, predictions }) {
   return canonical([2, profiles(users), ordered(finished).map((game) => [game.id, gameScoringInput(game)]), ordered(predictions.filter((pick) => ids.has(pick.gameId))).map((pick) => [pick.id, predictionInput(pick)])])
 }
 
-export function operatorStatsKey({ users, games, predictions }, now = new Date()) {
-  const revealed = games.filter((game) => canRevealPredictionStats(game, now))
+export function operatorStatsKey({ users, games, predictions }) {
+  const revealed = games.filter(canRevealPredictionStats)
   const ids = new Set(revealed.map((game) => game.id))
   return canonical([profiles(users), ordered(revealed).map((game) => [game.id, gameStatsInput(game)]), ordered(predictions.filter((pick) => ids.has(pick.gameId))).map((pick) => [pick.id, predictionInput(pick)])])
 }

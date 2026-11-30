@@ -1,11 +1,8 @@
 import { useState } from 'react'
-import usePredictionClock from '../hooks/usePredictionClock.js'
 import usePredictionDraft from '../hooks/usePredictionDraft.js'
 import { useAuth } from '../context/useAuth.js'
-import { canEditPrediction, GAME_STATUS, getPredictionDeadline, savePrediction } from '../services/bolaoService.js'
-import { formatPoints, formatTimeRemaining, minutesUntil } from '../utils/format.js'
-import { formatCalendarDay, formatCalendarTime } from '../utils/calendarExplorer.js'
-import { schoolDay } from '../utils/tvSchedule.js'
+import { canEditPrediction, GAME_STATUS, savePrediction } from '../services/bolaoService.js'
+import { formatPoints } from '../utils/format.js'
 import { calculateGuessScore, getScoringRuleText, getScoreTypeLabel } from '../utils/scoring.js'
 import { getMatchCondition, getMatchState, isPredictionVoided, MATCH_STATE } from '../utils/match.js'
 import { getSportProfile, scoreLabel } from '../utils/sportRules.js'
@@ -21,14 +18,9 @@ export default function GameCard({ game, existingPrediction, existingGuess, comp
   const [message, setMessage] = useState('')
   const [saveSucceeded, setSaveSucceeded] = useState(false)
   const [saving, setSaving] = useState(false)
-  const now = usePredictionClock([game])
   const prediction = existingPrediction || existingGuess
-  const deadline = getPredictionDeadline(game)
-  const deadlineOpen = canEditPrediction(game, now)
-  const countdownLabel = formatTimeRemaining(deadline, now)
-  const remaining = minutesUntil(deadline, now)
-  const urgent = deadlineOpen && remaining !== null && remaining <= 30
-  const canEdit = Boolean(user && isParticipant && deadlineOpen)
+  const predictionsOpen = canEditPrediction(game)
+  const canEdit = Boolean(user && isParticipant && predictionsOpen)
   const savedDraft = usePredictionDraft({ userId: isParticipant ? user?.uid : '', game, prediction, editable: canEdit })
   const palpiteA = savedDraft.value?.palpiteA ?? prediction?.palpiteA ?? ''
   const palpiteB = savedDraft.value?.palpiteB ?? prediction?.palpiteB ?? ''
@@ -56,12 +48,12 @@ export default function GameCard({ game, existingPrediction, existingGuess, comp
     } catch (failure) { setMessage(failure.message) } finally { setSaving(false) }
   }
 
-  return <article id={`game-${game.id}`} tabIndex={-1} className={['game-card', 'match-card', compact ? 'is-compact' : '', `game-status-${game.status}`, urgent ? 'is-deadline-urgent' : ''].filter(Boolean).join(' ')}>
+  return <article id={`game-${game.id}`} tabIndex={-1} className={['game-card', 'match-card', compact ? 'is-compact' : '', `game-status-${game.status}`].filter(Boolean).join(' ')}>
     <MatchOverview game={game} />
     <MatchNotice game={game} />
     {prediction ? <div className="match-card-prediction"><div><span>Seu palpite</span><strong>{prediction.palpiteA} × {prediction.palpiteB}</strong></div>{game.status === GAME_STATUS.FINISHED || isPredictionVoided(game) ? <div className="match-card-points"><strong>{formatPoints(result.points)} ponto{result.points === 1 ? '' : 's'}</strong><small>{getScoreTypeLabel(result.type, game)}</small></div> : <span className="match-card-saved">Enviado</span>}</div> : null}
     <PredictionPlayerSummary game={game} prediction={prediction} />
-    {isScheduled ? <div className={urgent ? 'match-card-deadline is-urgent' : 'match-card-deadline'}><div><span>{deadlineOpen ? 'Palpites até' : 'Palpites fechados'}</span>{deadline ? <strong>{formatCalendarTime(deadline)} <small>· {formatCalendarDay(schoolDay(deadline), { weekday: undefined, month: 'short' })}</small></strong> : <strong>Horário a definir</strong>}</div>{deadlineOpen ? <span>{countdownLabel}</span> : null}</div> : null}
+    {isScheduled ? <div className="match-card-deadline"><strong>{predictionsOpen ? 'Palpites abertos até a partida começar' : 'Palpites fechados'}</strong></div> : null}
     {canEdit && savedDraft.hasDraft ? <div className="prediction-draft-note" role="status"><strong>Rascunho · ainda não enviado</strong><span>Salvo neste navegador. Confira os valores e confirme seu palpite.</span><button className="link-button" type="button" disabled={saving} onClick={() => savedDraft.clear()}>Descartar rascunho</button></div> : null}
     {canEdit && savedDraft.error ? <p className="alert alert-error" role="status">{savedDraft.error}</p> : null}
     {canEdit ? <form className="guess-form" onSubmit={submit} aria-label="Registrar palpite">
@@ -76,6 +68,6 @@ export default function GameCard({ game, existingPrediction, existingGuess, comp
       <p><span>Placar</span><strong>{scoreProfile.scoringMode === 'sets' ? 'Melhor de 3 sets: 2 × 0, 2 × 1, 0 × 2 ou 1 × 2' : scoreLabel(game)}</strong></p>
       <p className="match-card-scoring"><span>Regra de pontuação</span><strong>{scoringRuleText}</strong></p>
     </MatchDetailsDisclosure>
-    <PredictionStats game={game} now={now} />
+    <PredictionStats game={game} />
   </article>
 }

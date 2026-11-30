@@ -1,13 +1,13 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import useModalDialog from '../hooks/useModalDialog.js'
-import usePredictionClock from '../hooks/usePredictionClock.js'
+import useScheduleClock from '../hooks/useScheduleClock.js'
 import { applyScheduleDelay } from '../services/bolaoService.js'
 import { buildDelayImpact, delayPlanFingerprint, delayScheduleFingerprint } from '../utils/scheduleDelay.js'
 import { canScheduleGame } from '../utils/visualSchedule.js'
 import { formatCalendarDay, formatCalendarTime, sortCalendarGames } from '../utils/calendarExplorer.js'
 import { eventDate, schoolDay } from '../utils/tvSchedule.js'
 import { matchVenueLabel } from '../utils/matchVenue.js'
-import { predictionDeadlineInput } from '../utils/predictionDeadline.js'
+import { canEditPrediction } from '../utils/predictionAvailability.js'
 import { getGameShift, shiftLabel } from '../utils/schoolShifts.js'
 import './DelayImpactDialog.css'
 
@@ -19,7 +19,7 @@ export default function DelayImpactDialog({ games, teams, candidates, day, onClo
   const [accepted, setAccepted] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const now = usePredictionClock(games)
+  const now = useScheduleClock(games)
   useModalDialog(ref)
 
   const sourceSignature = useMemo(() => delayScheduleFingerprint(source.games, source.teams), [source])
@@ -63,9 +63,9 @@ export default function DelayImpactDialog({ games, teams, candidates, day, onClo
         {plan.changes.length ? <div className="delay-impact-list" aria-label="Comparação dos horários">{plan.changes.map(({ game, after, minutes: delta, reasons }) => <article key={game.id} data-delay-game={game.id}>
           <div className="delay-impact-match"><span>{game.esporteNome} · {shiftLabel(getGameShift(game))}</span><strong>{game.timeA} × {game.timeB}</strong><small>{matchVenueLabel(game) || 'Local a definir'} · {reasons.join(' / ')}</small></div>
           <div className="delay-impact-times"><span><small>Atual</small><time dateTime={eventDate(game.dataHora).toISOString()}>{formatCalendarTime(game.dataHora)}</time></span><i aria-hidden="true">→</i><span><small>Proposto</small><time dateTime={eventDate(after.dataHora).toISOString()}>{schoolDay(after.dataHora) !== day ? `${formatCalendarDay(schoolDay(after.dataHora), { weekday: undefined, month: 'short' })} · ` : ''}{formatCalendarTime(after.dataHora)}</time></span><b>+{delta} min</b></div>
-          <p>Palpites até <strong>{formatCalendarTime(predictionDeadlineInput(after))}</strong>{game.status === 'encerrado' ? ' · permanecem bloqueados pela organização' : ''}</p>
+          <p>{canEditPrediction(after) ? 'Palpites abertos até o início da partida' : 'Palpites fechados'}</p>
         </article>)}</div> : null}
-        <div className="delay-impact-confirmation"><p>Somente os horários propostos serão alterados. As partidas afetadas precisarão de uma nova conferência antes de iniciar. Os prazos de palpites acompanham os horários.</p><label className="match-checkbox"><input type="checkbox" checked={accepted === signature && Boolean(signature)} disabled={busy || stale || plan.issues.length > 0 || !plan.changes.length} onChange={(event) => setAccepted(event.target.checked ? signature : '')} />Conferi as partidas e os novos horários desta prévia.</label></div>
+        <div className="delay-impact-confirmation"><p>As partidas afetadas precisarão de uma nova conferência antes de iniciar.</p><label className="match-checkbox"><input type="checkbox" checked={accepted === signature && Boolean(signature)} disabled={busy || stale || plan.issues.length > 0 || !plan.changes.length} onChange={(event) => setAccepted(event.target.checked ? signature : '')} />Conferi as partidas e os novos horários desta prévia.</label></div>
       </> : null}
       {error ? <p className="alert alert-error" role="alert">{error}</p> : null}
       <div className="form-actions"><button type="submit" className="btn btn-primary" disabled={blocked}>{busy ? 'Aplicando horários…' : 'Aplicar horários da prévia'}</button><button type="button" className="btn btn-outline" disabled={busy} onClick={onClose}>Voltar sem alterar</button></div>

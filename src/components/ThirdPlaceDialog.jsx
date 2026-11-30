@@ -2,7 +2,6 @@ import { useId, useRef, useState } from 'react'
 import useModalDialog from '../hooks/useModalDialog.js'
 import { createThirdPlaceGame } from '../services/bolaoService.js'
 import { thirdPlaceSemifinals } from '../utils/thirdPlace.js'
-import { predictionDeadlineInput } from '../utils/predictionDeadline.js'
 
 export default function ThirdPlaceDialog({ tournament, onClose, onSaved }) {
   const ref = useRef(null), title = useId()
@@ -20,7 +19,7 @@ export default function ThirdPlaceDialog({ tournament, onClose, onSaved }) {
       try { await createThirdPlaceGame({ semifinalIds: semis.map((game) => game.id), dataHora: date }); onSaved('Disputa de terceiro lugar criada com sucesso.') }
       catch (failure) { setError(failure.message) } finally { setBusy(false) }
     }}>
-      <fieldset disabled={busy || !semis.length}><legend>Programação da disputa</legend><label>Horário do terceiro lugar<input type="datetime-local" required value={date} onChange={(event) => setDate(event.target.value)} /></label><label>Palpites até (5 minutos antes)<input type="datetime-local" readOnly value={predictionDeadlineInput({ dataHora: date })} /></label></fieldset>
+      <fieldset disabled={busy || !semis.length}><legend>Programação da disputa</legend><label>Horário do terceiro lugar<input type="datetime-local" required value={date} onChange={(event) => setDate(event.target.value)} /></label></fieldset>
       <p className="form-hint">Escolha um horário posterior às duas semifinais. Local, coletes e presença serão conferidos na preparação da partida.</p>
       {error ? <p className="alert alert-error" role="alert">{error}</p> : null}
       <div className="form-actions"><button type="submit" className="btn btn-primary" disabled={busy || !semis.length}>{busy ? 'Criando…' : 'Criar disputa'}</button><button type="button" className="btn btn-outline" disabled={busy} onClick={onClose}>Cancelar</button></div>

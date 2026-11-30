@@ -43,7 +43,7 @@ import { normalizePlayerInput } from '../utils/player.js'
 import { normalizeDisciplineInput, publicCardEvent } from '../utils/discipline.js'
 import { sourceParticipant, thirdPlaceParticipants, thirdPlaceSemifinals } from '../utils/thirdPlace.js'
 import { bracketScheduleConflicts } from '../utils/bracketSchedule.js'
-import { automaticPredictionDeadline, predictionDeadlineInput } from '../utils/predictionDeadline.js'
+import { canEditPrediction, predictionsLockedByMatch } from '../utils/predictionAvailability.js'
 import { calendarCandidate, calendarConflictSignature, calendarConflicts, calendarFingerprint } from '../utils/visualSchedule.js'
 import { buildDelayImpact, delayPlanFingerprint, delayScheduleFingerprint } from '../utils/scheduleDelay.js'
 import { deletionFingerprint, validateDeletionSelection } from '../utils/bulkGameDeletion.js'
@@ -193,23 +193,7 @@ export function calculateGroupStandings(games) {
   })
 }
 
-export function getPredictionDeadline(game) {
-  return automaticPredictionDeadline(game)
-}
-
-export function isPredictionDeadlineOpen(game, now = new Date()) {
-  const deadline = toDate(getPredictionDeadline(game))
-
-  if (Number.isNaN(deadline.getTime())) {
-    return false
-  }
-
-  return now.getTime() < deadline.getTime()
-}
-
-export function canEditPrediction(game, now = new Date()) {
-  return game?.status === GAME_STATUS.OPEN && !game.deletionPending && getMatchState(game) === MATCH_STATE.SCHEDULED && !game.startedAt && getMatchCondition(game) === 'normal' && isPredictionDeadlineOpen(game, now)
-}
+export { canEditPrediction }
 
 export function isRankingProfile(profile) {
   return isApprovedParticipant(profile)
@@ -268,8 +252,6 @@ export function normalizeTeam(id, data = {}) {
 }
 
 export function normalizeGame(id, data = {}) {
-  const limitePalpites = predictionDeadlineInput(data)
-
   return {
     id,
     sportId: data.sportId || data.esporteId || '',
@@ -280,7 +262,7 @@ export function normalizeGame(id, data = {}) {
     timeA: data.timeA || data.teamA || '',
     timeB: data.timeB || data.teamB || '',
     dataHora: data.dataHora || data.dateTime || '',
-    limitePalpites,
+    predictionsLocked: predictionsLockedByMatch(data),
     placarA: asNumberOrNull(data.placarA ?? data.finalScoreA),
     placarB: asNumberOrNull(data.placarB ?? data.finalScoreB),
     status: normalizeStatus(data.status),
@@ -393,13 +375,10 @@ function normalizeGameInput(game) {
   const timeA = String(game.timeA ?? game.teamA ?? '').trim()
   const timeB = String(game.timeB ?? game.teamB ?? '').trim()
   const dataHora = game.dataHora ?? game.dateTime ?? ''
-  const suppliedDeadline = game.limitePalpites ?? game.predictionDeadline ?? ''
-  const limitePalpites = automaticPredictionDeadline({ dataHora })
   const status = normalizeStatus(game.status)
   const placarA = asNumberOrNull(game.placarA ?? game.finalScoreA)
   const placarB = asNumberOrNull(game.placarB ?? game.finalScoreB)
   const gameDate = eventDate(dataHora)
-  const deadlineDate = toDate(limitePalpites)
   const metadata = {
     tournamentId: String(game.tournamentId ?? '').trim(),
     tournamentName: String(game.tournamentName ?? game.nomeTorneio ?? '').trim(),
@@ -415,7 +394,7 @@ function normalizeGameInput(game) {
     nextGameId: String(game.nextGameId ?? '').trim(),
     nextGameSlot: String(game.nextGameSlot ?? '').trim(),
   }
-  const unscheduled = Boolean(metadata.tournamentId && !dataHora && !suppliedDeadline && status === GAME_STATUS.CLOSED && getMatchState(game) === MATCH_STATE.SCHEDULED && !game.startedAt && placarA === null && placarB === null)
+  const unscheduled = Boolean(metadata.tournamentId && !dataHora && status === GAME_STATUS.CLOSED && getMatchState(game) === MATCH_STATE.SCHEDULED && !game.startedAt && placarA === null && placarB === null)
 
   if (!sportId || !esporteNome) {
     throw new Error('Cadastre e selecione um esporte antes de criar o jogo.')
@@ -425,20 +404,12 @@ function normalizeGameInput(game) {
     throw new Error('Informe a fase do jogo.')
   }
 
-  if (!timeA || !timeB || (!unscheduled && (!dataHora || !limitePalpites))) {
-    throw new Error('Preencha os times, a data e o horário do jogo. O prazo dos palpites é automático.')
+  if (!timeA || !timeB || (!unscheduled && !dataHora)) {
+    throw new Error('Preencha os times, a data e o horário do jogo.')
   }
 
   if (!unscheduled && Number.isNaN(gameDate.getTime())) {
     throw new Error('Informe uma data válida para o jogo.')
-  }
-
-  if (!unscheduled && Number.isNaN(deadlineDate.getTime())) {
-    throw new Error('Informe uma data válida para o limite dos palpites.')
-  }
-
-  if (deadlineDate.getTime() > gameDate.getTime()) {
-    throw new Error('O limite dos palpites não pode ser depois do horário do jogo.')
   }
 
   if (placarA !== null && placarB !== null) validateSportScores({ ...game, esporteNome }, placarA, placarB, { final: status === GAME_STATUS.FINISHED })
@@ -456,7 +427,6 @@ function normalizeGameInput(game) {
     timeA,
     timeB,
     dataHora,
-    limitePalpites: unscheduled ? null : Timestamp.fromDate(deadlineDate),
     placarA,
     placarB,
     status,
@@ -847,13 +817,8 @@ export async function redistributeTournamentSchedule({ tournamentId, expectedGam
     })
     const plan = buildScheduleRedistribution(games, new Date())
     if (expectedPlan && expectedPlan !== schedulePlanFingerprint(plan)) throw new Error('Os horários disponíveis mudaram. Reabra a prévia antes de aplicar a nova ordem.')
-    for (const scheduled of plan.after) {
-      const change = plan.changes.find((item) => item.id === scheduled.id)
-      const stored = snapshots.find((item) => item.id === scheduled.id).data()
-      const deadline = automaticPredictionDeadline(scheduled)
-      if (change || toDate(stored.limitePalpites).getTime() !== deadline.getTime()) {
-        transaction.update(doc(firestore, 'games', scheduled.id), { ...(change ? { dataHora: change.dataHora, preparation: null } : {}), limitePalpites: Timestamp.fromDate(deadline), updatedAt: serverTimestamp() })
-      }
+    for (const { id, dataHora } of plan.changes) {
+      transaction.update(doc(firestore, 'games', id), { dataHora, preparation: null, updatedAt: serverTimestamp() })
     }
     queueScheduleNotice(transaction, plan.after.map((after) => [games.find((game) => game.id === after.id), after]))
     return plan.changes.length
@@ -901,29 +866,6 @@ export async function saveGames(games, { checkSchedule = false, restMinutes = 0 
   await recalculateScores()
 }
 
-export async function ensureAutomaticPredictionDeadlines() {
-  const firestore = ensureDb()
-  const needsUpdate = (data) => {
-    const deadline = automaticPredictionDeadline(data)
-    const stored = data.limitePalpites
-    return deadline && !data.deletionPending && getMatchState(data) === MATCH_STATE.SCHEDULED && getMatchCondition(data) === 'normal' && !data.startedAt
-      && (!(stored instanceof Date || typeof stored?.toDate === 'function') || toDate(stored).getTime() !== deadline.getTime())
-  }
-  const snapshots = await getDocs(collection(firestore, 'games'))
-  const candidates = snapshots.docs.filter((snapshot) => needsUpdate(snapshot.data()))
-  let updated = 0
-  for (let index = 0; index < candidates.length; index += 10) {
-    const results = await Promise.all(candidates.slice(index, index + 10).map((candidate) => runTransaction(firestore, async (transaction) => {
-      const snapshot = await transaction.get(candidate.ref)
-      if (!snapshot.exists() || !needsUpdate(snapshot.data())) return false
-      transaction.update(candidate.ref, { limitePalpites: Timestamp.fromDate(automaticPredictionDeadline(snapshot.data())), updatedAt: serverTimestamp() })
-      return true
-    })))
-    updated += results.filter(Boolean).length
-  }
-  return { updated }
-}
-
 export async function saveCalendarGame({ gameId, expectedFingerprint, change, acceptedConflicts = '' }) {
   const firestore = ensureDb()
   const [current, roster] = await Promise.all([getDocs(collection(firestore, 'games')), getDocs(collection(firestore, 'teams'))])
@@ -939,7 +881,7 @@ export async function saveCalendarGame({ gameId, expectedFingerprint, change, ac
     if (conflicts.length && calendarConflictSignature(conflicts) !== acceptedConflicts) throw new Error('Há conflitos na agenda atual. Confira os avisos e confirme novamente antes de salvar.')
     transaction.update(doc(firestore, 'games', gameId), {
       dataHora: candidate.dataHora, venue: candidate.venue, venueArea: candidate.venueArea, durationMinutes: candidate.durationMinutes,
-      limitePalpites: Timestamp.fromDate(automaticPredictionDeadline(candidate)), preparation: null, updatedAt: serverTimestamp(),
+      preparation: null, updatedAt: serverTimestamp(),
     })
     queueScheduleNotice(transaction, [[game, candidate]])
     return { conflicts: conflicts.length }
@@ -964,7 +906,7 @@ export async function applyScheduleDelay({ anchorId, minutes, expectedSchedule, 
     if (!plan.changes.length) throw new Error('Nenhum horário disponível para ajustar.')
     if (plan.changes.length > 450) throw new Error('A prévia altera mais de 450 partidas. Divida o ajuste em intervalos menores na programação.')
     for (const { game, after } of plan.changes) transaction.update(doc(firestore, 'games', game.id), {
-      dataHora: after.dataHora, limitePalpites: Timestamp.fromDate(automaticPredictionDeadline(after)), preparation: null, updatedAt: serverTimestamp(),
+      dataHora: after.dataHora, preparation: null, updatedAt: serverTimestamp(),
     })
     queueScheduleNotice(transaction, plan.changes.map(({ game, after }) => [game, after]))
     return { changed: plan.changes.length, maxDelay: plan.maxDelay }
@@ -1462,11 +1404,9 @@ export async function changeMatchCondition({ gameId, action, reason, winnerSide,
     const fields = { conditionReason: message, conditionUpdatedAt: serverTimestamp(), conditionUpdatedBy: user?.uid || null, preparation: null, updatedAt: serverTimestamp() }
     if (action === 'reschedule') {
       if (!['postponed', 'cancelled'].includes(getMatchCondition(game))) throw new Error('Somente partidas adiadas ou canceladas podem ser reagendadas aqui.')
-      const date = eventDate(dataHora)
-      const deadline = automaticPredictionDeadline({ dataHora })
-      if (!dataHora || !Number.isFinite(date.getTime()) || !deadline) throw new Error('Informe um novo horário válido para o jogo.')
-      if (reopenPredictions && game.startedAt) throw new Error('Uma partida que já começou não pode reabrir os palpites.')
-      Object.assign(fields, { matchCondition: 'normal', liveStatus: MATCH_STATE.SCHEDULED, status: reopenPredictions ? GAME_STATUS.OPEN : GAME_STATUS.CLOSED, dataHora, limitePalpites: Timestamp.fromDate(deadline), previousDate: game.previousDate || game.dataHora, walkoverWinner: '' })
+      if (!Number.isFinite(eventDate(dataHora).getTime())) throw new Error('Informe um novo horário válido para o jogo.')
+      if (reopenPredictions && predictionsLockedByMatch(game)) throw new Error('Uma partida que já começou ou teve resultado não pode reabrir os palpites.')
+      Object.assign(fields, { matchCondition: 'normal', liveStatus: MATCH_STATE.SCHEDULED, status: reopenPredictions ? GAME_STATUS.OPEN : GAME_STATUS.CLOSED, dataHora, previousDate: game.previousDate || game.dataHora, walkoverWinner: '' })
     } else if (action === 'walkover') {
       if (!['A', 'B'].includes(winnerSide)) throw new Error('Selecione a equipe vencedora do W.O.')
       if (!game.timeA || !game.timeB || game.seedLabelA || game.seedLabelB) throw new Error('Defina os dois participantes antes de registrar W.O.')
@@ -1585,8 +1525,9 @@ export async function reopenGame(gameId) {
     const snapshot = await transaction.get(gameRef)
     if (snapshot.exists() && snapshot.data().deletionPending) throw new Error('Esta partida está em exclusão. Aguarde a conclusão.')
     if (!snapshot.exists()) throw new Error('Jogo não encontrado.')
-    if (!Number.isFinite(toDate(snapshot.data().dataHora).getTime()) || !Number.isFinite(toDate(getPredictionDeadline(snapshot.data())).getTime())) {
-      throw new Error('Defina a data e o horário em Editar jogo antes de abrir os palpites. O prazo será calculado automaticamente.')
+    const game = normalizeGame(snapshot.id, snapshot.data())
+    if (!Number.isFinite(eventDate(game.dataHora).getTime())) {
+      throw new Error('Defina a data e o horário em Editar jogo antes de abrir os palpites.')
     }
     if (getMatchState(snapshot.data()) === MATCH_STATE.LIVE) {
       throw new Error('Encerre a partida ao vivo antes de reabrir os palpites.')
@@ -1605,9 +1546,10 @@ export async function reopenGame(gameId) {
       }
       if (Object.keys(fields).length) transaction.update(dependent.ref, { ...fields, updatedAt: serverTimestamp() })
     })
+    const predictionsLocked = predictionsLockedByMatch(game)
     transaction.update(gameRef, {
-      status: GAME_STATUS.OPEN,
-      limitePalpites: Timestamp.fromDate(getPredictionDeadline(snapshot.data())),
+      status: predictionsLocked ? GAME_STATUS.CLOSED : GAME_STATUS.OPEN,
+      predictionsLocked,
       liveStatus: MATCH_STATE.SCHEDULED,
       liveScoreA: 0,
       liveScoreB: 0,
@@ -1708,7 +1650,7 @@ async function startSelectedGames(gameIds, submissions, requirePrepared) {
     transaction.set(guardRef, { gameIds: [...active.map((item) => item.id), ...idsToStart], updatedAt: serverTimestamp() })
     for (const { game, attendance, fields, profile } of prepared) {
       transaction.set(doc(firestore, 'games', game.id, 'documents', 'attendance'), attendance)
-      transaction.update(doc(firestore, 'games', game.id), { ...fields, ...profile, status: GAME_STATUS.CLOSED, liveStatus: MATCH_STATE.LIVE,
+      transaction.update(doc(firestore, 'games', game.id), { ...fields, ...profile, status: GAME_STATUS.CLOSED, liveStatus: MATCH_STATE.LIVE, predictionsLocked: true,
         liveScoreA: game.startedAt ? game.liveScoreA : 0, liveScoreB: game.startedAt ? game.liveScoreB : 0,
         setScores: game.startedAt ? game.setScores : [], tieBreak: game.startedAt ? game.tieBreak : null, startedAt: game.startedAt || serverTimestamp(), endedAt: null,
         clock: { elapsedMs: game.startedAt ? matchClockValue(game, new Date()).elapsedMs : 0, runningSince: game.period?.phase === 'interval' ? null : serverTimestamp(), revision: clockRevision(game) + 1 },
@@ -2019,9 +1961,9 @@ export async function savePrediction({ user, profile, game, palpiteA, palpiteB, 
   await runTransaction(firestore, async (transaction) => {
     const currentGame = await transaction.get(gameRef)
     if (!currentGame.exists()) throw new Error('Jogo não encontrado.')
-    const latest = normalizeGame(currentGame.id, currentGame.data())
-    if (!isPredictionDeadlineOpen(latest)) throw new Error('O prazo para palpites encerra 5 minutos antes do jogo e já terminou.')
-    if (!canEditPrediction(latest)) throw new Error('Este jogo não está aberto para edição de palpites.')
+    const current = currentGame.data()
+    if (!canEditPrediction(current)) throw new Error('Este jogo não está aberto para receber ou editar palpites.')
+    const latest = normalizeGame(currentGame.id, current)
     const [parsedA, parsedB] = validateSportScores(latest, palpiteA ?? guessA, palpiteB ?? guessB, { final: true })
     const selection = usesTopScorer(latest) ? parsePredictionPlayerKey(topScorer) : null
     let scorer = { topScorerTeamId: '', topScorerPlayerId: '', topScorerSide: '', topScorerName: '' }

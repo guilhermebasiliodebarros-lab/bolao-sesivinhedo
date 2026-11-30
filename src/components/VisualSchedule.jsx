@@ -6,7 +6,6 @@ import { calendarCandidate, calendarColumns, calendarConflictSignature, calendar
 import { eventDate, schoolDay } from '../utils/tvSchedule.js'
 import { schoolDateTimeInput as localInput } from '../utils/scheduleDelay.js'
 import { formatDateTime } from '../utils/format.js'
-import { predictionDeadlineInput } from '../utils/predictionDeadline.js'
 import { getGameShift, shiftLabel } from '../utils/schoolShifts.js'
 import './VisualSchedule.css'
 
@@ -30,7 +29,7 @@ function ScheduleEditor({ source, initial, games, teams, venues, onClose, onSave
     <div className="match-management-heading"><div><span className="eyebrow">{source.esporteNome} · {shiftLabel(getGameShift(source))}</span><h2 id={title}>Agendar partida</h2><p>{source.timeA} × {source.timeB}</p></div><button type="button" className="btn btn-outline btn-small" disabled={busy} onClick={onClose}>Fechar</button></div>
     <form onSubmit={async (event) => {
       event.preventDefault(); setBusy(true); setError('')
-      try { await saveCalendarGame({ gameId: source.id, expectedFingerprint: calendarFingerprint(source), change: form, acceptedConflicts: accepted }); onSaved('Agenda salva. Calendário e TV atualizados; os palpites fecham 5 minutos antes do jogo.') }
+      try { await saveCalendarGame({ gameId: source.id, expectedFingerprint: calendarFingerprint(source), change: form, acceptedConflicts: accepted }); onSaved('Agenda salva. Calendário e TV atualizados.') }
       catch (failure) { setError(failure.message) } finally { setBusy(false) }
     }}>
       <fieldset disabled={busy}><legend>Dia, horário e local</legend><div className="form-grid">
@@ -38,7 +37,6 @@ function ScheduleEditor({ source, initial, games, teams, venues, onClose, onSave
         <label>Duração prevista (min)<input type="number" min="1" max="480" step="1" required value={form.durationMinutes} onChange={(event) => update('durationMinutes', event.target.value)} /></label>
         <label>Quadra / local<input maxLength="80" list={venueList} value={form.venue} onChange={(event) => update('venue', event.target.value)} placeholder="Local a definir" /></label>
         <label>Área (opcional)<input maxLength="80" value={form.venueArea} onChange={(event) => update('venueArea', event.target.value)} placeholder="Ex.: Mesa 1 ou Vôlei" /></label>
-        <label>Palpites até (automático)<input type="datetime-local" readOnly value={predictionDeadlineInput(form)} /></label>
       </div><datalist id={venueList}>{venues.filter(Boolean).map((venue) => <option key={venue} value={venue} />)}</datalist></fieldset>
       <p className="form-hint">A agenda considera conflitos em todas as modalidades e turnos. Mudar horário, local ou duração exige uma nova conferência da partida. A situação dos palpites é preservada.</p>
       {conflicts.length ? <div className="schedule-warning" role="status"><strong>{conflicts.length} conflito(s) nesta posição</strong>{conflicts.map(({ game, reasons }) => <p key={game.id}>{reasons.join(' e ')}: {game.timeA} × {game.timeB} · {game.esporteNome || 'Fase anterior'} · {formatDateTime(game.dataHora)}</p>)}<label className="match-checkbox"><input type="checkbox" checked={accepted === signature} disabled={busy} onChange={(event) => setAccepted(event.target.checked ? signature : '')} />Conferi estes conflitos e quero salvar mesmo assim.</label></div> : null}

@@ -1,14 +1,14 @@
-import { automaticPredictionDeadline } from './predictionDeadline.js'
-import { getMatchCondition, getMatchState, MATCH_STATE } from './match.js'
+import { canEditPrediction } from './predictionAvailability.js'
+import { eventDate } from './tvSchedule.js'
 
 export const reminderPreferenceKey = (uid) => `bolao:reminders:v1:${encodeURIComponent(uid)}`
-export const reminderId = (game) => `${game.id}:${automaticPredictionDeadline(game)?.getTime()}`
+export const reminderId = (game) => `${game.id}:${eventDate(game.dataHora).getTime()}`
 export function reminderCandidates(games, predictions, now, leadMinutes) {
   const sent = new Set(predictions.map((item) => item.gameId))
   return games.filter((game) => {
-    const remaining = automaticPredictionDeadline(game)?.getTime() - Number(now)
-    return game.status === 'aberto' && !game.deletionPending && !game.startedAt && getMatchState(game) === MATCH_STATE.SCHEDULED && getMatchCondition(game) === 'normal' && !sent.has(game.id) && remaining > 0 && remaining <= leadMinutes * 60000
-  }).sort((a, b) => automaticPredictionDeadline(a) - automaticPredictionDeadline(b))
+    const remaining = eventDate(game.dataHora).getTime() - Number(now)
+    return canEditPrediction(game) && !sent.has(game.id) && remaining > 0 && remaining <= leadMinutes * 60000
+  }).sort((a, b) => eventDate(a.dataHora) - eventDate(b.dataHora))
 }
 
 // Call under navigator.locks when available so two tabs cannot claim the same reminder.

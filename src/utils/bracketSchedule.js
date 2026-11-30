@@ -5,7 +5,6 @@ import { eventDate, nextSchoolDay, schoolDay, SCHOOL_TIMEZONE } from './tvSchedu
 import { scheduleResources, sharesScheduleResources } from './scheduleConflicts.js'
 import { venuesOverlap } from './matchVenue.js'
 import { sourceParticipant } from './thirdPlace.js'
-import { PREDICTION_CUTOFF_MINUTES } from './predictionDeadline.js'
 
 const MINUTE = 60000
 const key = (value) => normalizeFilterText(value).trim()
@@ -92,7 +91,7 @@ function settings(options) {
     if (rounded < open) return open
     return rounded + durationMinutes * MINUTE <= close ? rounded : time(`${nextSchoolDay(day)}T${startClock}`)
   }
-  return { start, durationMinutes, cadence: Math.max(durationMinutes, spacing) * MINUTE, rest: rest * MINUTE, deadline: PREDICTION_CUTOFF_MINUTES * MINUTE, fitDay }
+  return { start, durationMinutes, cadence: Math.max(durationMinutes, spacing) * MINUTE, rest: rest * MINUTE, fitDay }
 }
 
 function firstSlot(game, earliest, busy, resources, config) {
@@ -133,7 +132,7 @@ export function planBracketSchedule(drafts, existing = [], teams = [], options =
         if (!best || start < best.start || (start === best.start && index < best.index)) best = { game, start, index }
       }
       if (!best) throw new Error('Não foi possível ordenar as fases. Confira os vínculos do mata-mata.')
-      const next = { ...best.game, durationMinutes: config.durationMinutes, dataHora: localTime(best.start), limitePalpites: localTime(best.start - config.deadline) }
+      const next = { ...best.game, durationMinutes: config.durationMinutes, dataHora: localTime(best.start) }
       placed.push(next); scheduled.set(next.id, next); remaining.delete(next.id)
       cursor = best.start + config.cadence
     }

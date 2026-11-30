@@ -1,5 +1,5 @@
 import { getSportProfile, validateSportScores } from './sportRules.js'
-import { automaticPredictionDeadline } from './predictionDeadline.js'
+import { sortCalendarGames } from './calendarExplorer.js'
 
 export function quickScoreOptions(game) {
   const profile = getSportProfile(game)
@@ -13,10 +13,4 @@ export function validQuickScore(game, a, b) {
   try { validateSportScores(game, a, b, { final: true }); return true } catch { return false }
 }
 
-export function orderQuickGames(games) {
-  return [...games].sort((first, second) => {
-    const a = automaticPredictionDeadline(first)?.getTime() ?? Infinity
-    const b = automaticPredictionDeadline(second)?.getTime() ?? Infinity
-    return a - b || String(first.id).localeCompare(String(second.id))
-  })
-}
+export const orderQuickGames = sortCalendarGames

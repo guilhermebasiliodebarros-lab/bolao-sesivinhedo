@@ -31,7 +31,7 @@ export const COPY = {
     eyebrow: 'Evento escolar com ranking ao vivo',
     intro:
       'Participe do Interclasse, registre seus palpites antes dos jogos e acompanhe sua pontuação subir conforme os resultados forem finalizados pela organização.',
-    heroSignal: ['Palpites com prazo', 'Ranking ao vivo', 'Painel master'],
+    heroSignal: ['Palpites até o início', 'Ranking ao vivo', 'Painel master'],
     cards: [
       {
         number: '01',

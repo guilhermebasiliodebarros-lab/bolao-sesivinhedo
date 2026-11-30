@@ -3,7 +3,6 @@ import { getMatchState, MATCH_STATE } from './match.js'
 import { eventDate, schoolDay } from './tvSchedule.js'
 import { venueKey } from './matchVenue.js'
 import { getGameShift } from './schoolShifts.js'
-import { automaticPredictionDeadline } from './predictionDeadline.js'
 
 const teamName = (team) => typeof team === 'string' ? team : team?.nome || ''
 const key = (value) => normalizeFilterText(teamName(value)).trim()
@@ -70,7 +69,7 @@ export function scheduleRestSummary(games) {
   return { consecutive, minimumGap: Number.isFinite(minimumGap) ? minimumGap : null }
 }
 
-export const scheduleFingerprint = (game) => JSON.stringify([game.id, game.sportId || '', game.tournamentId || '', getGameShift(game), millis(game.dataHora), millis(game.limitePalpites), millis(game.updatedAt), game.timeA || '', game.timeB || '', game.groupName || '', game.stageType || '', getMatchState(game), millis(game.startedAt), game.seedLabelA || '', game.seedLabelB || ''])
+export const scheduleFingerprint = (game) => JSON.stringify([game.id, game.sportId || '', game.tournamentId || '', getGameShift(game), millis(game.dataHora), millis(game.updatedAt), game.timeA || '', game.timeB || '', game.groupName || '', game.stageType || '', getMatchState(game), millis(game.startedAt), game.seedLabelA || '', game.seedLabelB || ''])
 export const schedulePlanFingerprint = (plan) => JSON.stringify(plan.after.map((game) => [game.id, millis(game.dataHora)]))
 export const canReorderGame = (game, now) => getMatchState(game) === MATCH_STATE.SCHEDULED && !game.startedAt && !game.seedLabelA && !game.seedLabelB && game.stageType !== 'knockout' && !game.sourceGameIdA && !game.sourceGameIdB && Boolean(game.groupName || ['group', 'league'].includes(game.stageType) || key(game.fase).includes('grupos')) && millis(game.dataHora) > now.getTime()
 
@@ -87,7 +86,7 @@ export function buildScheduleRedistribution(games, now = new Date()) {
     ordered.forEach((game, index) => {
       const target = slots[index]
       const delta = millis(target.dataHora) - millis(game.dataHora)
-      const next = { ...game, dataHora: target.dataHora, limitePalpites: automaticPredictionDeadline(target) }
+      const next = { ...game, dataHora: target.dataHora }
       after.push(next)
       if (delta) changes.push({ id: game.id, dataHora: target.dataHora, expected: scheduleFingerprint(game) })
     })

@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
-import { automaticPredictionDeadline } from '../utils/predictionDeadline.js'
+import { eventDate } from '../utils/tvSchedule.js'
 
-export default function usePredictionClock(games) {
+export default function useScheduleClock(games) {
   const [now, setNow] = useState(() => new Date())
-  const nextDeadline = games.reduce((next, game) => {
-    const deadline = automaticPredictionDeadline(game)?.getTime()
-    return deadline > now.getTime() ? Math.min(next, deadline) : next
+  const nextStart = games.reduce((next, game) => {
+    const start = eventDate(game.dataHora).getTime()
+    return start > now.getTime() ? Math.min(next, start) : next
   }, Infinity)
 
   useEffect(() => {
@@ -14,15 +14,15 @@ export default function usePredictionClock(games) {
       window.clearTimeout(timer)
       const current = new Date()
       setNow(current)
-      const untilDeadline = nextDeadline - current.getTime()
-      timer = window.setTimeout(refresh, untilDeadline > 0 ? Math.min(30000, untilDeadline) : 30000)
+      const untilStart = nextStart - current.getTime()
+      timer = window.setTimeout(refresh, untilStart > 0 ? Math.min(30000, untilStart) : 30000)
     }
     timer = window.setTimeout(refresh, 0)
     const onVisible = () => { if (!document.hidden) refresh() }
     document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('focus', refresh)
     return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('focus', refresh) }
-  }, [nextDeadline])
+  }, [nextStart])
 
   return now
 }
