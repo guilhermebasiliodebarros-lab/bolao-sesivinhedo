@@ -3,6 +3,7 @@ import './AdminWorkspace.css'
 import { useAuth } from '../context/useAuth.js'
 import useSearchFocus from '../hooks/useSearchFocus.js'
 import {
+  canEditPrediction,
   closeGame,
   deleteGame,
   deleteSport,
@@ -10,10 +11,8 @@ import {
   deletePlayer,
   deleteAnnouncement,
   ensureSchoolClassTeams,
-  ensureAutomaticPredictionDeadlines,
   finalizeGame,
   GAME_STATUS,
-  isPredictionDeadlineOpen,
   calculateGroupStandings,
   recalculateScores,
   reopenGame,
@@ -59,7 +58,6 @@ import SportRulesFields from './SportRulesFields.jsx'
 import { getSportProfile } from '../utils/sportRules.js'
 import { isMatchPrepared } from '../utils/matchStart.js'
 import { getMatchState, getMatchCondition, MATCH_STATE } from '../utils/match.js'
-import { predictionDeadlineInput } from '../utils/predictionDeadline.js'
 
 const TeamRoster = lazy(() => import('./TeamRoster.jsx'))
 const BroadcastAdmin = lazy(() => import('./BroadcastAdmin.jsx'))
@@ -85,7 +83,6 @@ const blankGame = {
   timeA: '',
   timeB: '',
   dataHora: '',
-  limitePalpites: '',
   placarA: '',
   placarB: '',
   status: GAME_STATUS.OPEN,
@@ -123,7 +120,6 @@ const blankBracketForm = {
 
 const ALL_GAMES_FILTER = 'todos'
 const ALL_PHASES_FILTER = 'todas'
-const EXPIRED_GAMES_FILTER = 'prazo-vencido'
 
 const PHASE_OPTIONS = ['Fase de grupos', 'Eliminatórias', 'Quartas de final', 'Semifinal', 'Disputa de 3º lugar', 'Final']
 
@@ -146,7 +142,6 @@ const GAME_FILTERS = [
   { value: 'cancelled', label: 'Cancelados' },
   { value: 'walkover', label: 'W.O.' },
   { value: GAME_STATUS.OPEN, label: 'Abertos' },
-  { value: EXPIRED_GAMES_FILTER, label: 'Prazo vencido' },
   { value: GAME_STATUS.CLOSED, label: 'Encerrados' },
   { value: GAME_STATUS.FINISHED, label: 'Finalizados' },
 ]
@@ -258,7 +253,6 @@ function createGameDraft({ id, fase, rodada, timeA, timeB, bracketForm, extra = 
     timeA: getPreviewTeamName(timeA),
     timeB: getPreviewTeamName(timeB),
     dataHora: '',
-    limitePalpites: '',
     ...extra,
   }
 }
@@ -515,20 +509,7 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
   const teamFormRef = useRef(null)
   const [classSetup, setClassSetup] = useState({ loading: true, error: '', created: 0, updated: 0 })
   const [classSetupAttempt, setClassSetupAttempt] = useState(0)
-  const [deadlineSetupError, setDeadlineSetupError] = useState('')
-  const [deadlineSetupAttempt, setDeadlineSetupAttempt] = useState(0)
   const sports = useMemo(() => allSports.filter((sport) => isSportAvailable(sport, SHIFT_ADMIN_TABS.includes(activeAdminTab) ? selectedShift : '')), [allSports, activeAdminTab, selectedShift])
-
-  useEffect(() => {
-    if (!isMaster || !user?.uid) return
-    let active = true
-    ensureAutomaticPredictionDeadlines().then(() => {
-      if (active) setDeadlineSetupError('')
-    }).catch((error) => {
-      if (active) setDeadlineSetupError(toFriendlyError(error))
-    })
-    return () => { active = false }
-  }, [isMaster, user?.uid, deadlineSetupAttempt])
 
   useEffect(() => {
     if (!isMaster || !user?.uid) return
@@ -672,14 +653,6 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
   const availablePhases = useMemo(() => {
     return [...new Set([...PHASE_OPTIONS, ...getUniqueGamePhases(selectedSportId ? selectedSportGames : games)])]
   }, [games, selectedSportGames, selectedSportId])
-  const allExpiredOpenGames = useMemo(
-    () => games.filter((game) => game.status === GAME_STATUS.OPEN && !isPredictionDeadlineOpen(game)),
-    [games],
-  )
-  const expiredOpenGames = useMemo(
-    () => selectedSportGames.filter((game) => game.status === GAME_STATUS.OPEN && !isPredictionDeadlineOpen(game)),
-    [selectedSportGames],
-  )
   const filteredGames = useMemo(() => {
     let statusFilteredGames = selectedSportGames
 
@@ -687,8 +660,8 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
       statusFilteredGames = selectedSportGames.filter((game) => getMatchState(game) === MATCH_STATE.LIVE)
     } else if (['postponed', 'cancelled', 'walkover'].includes(gameFilter)) {
       statusFilteredGames = selectedSportGames.filter((game) => getMatchCondition(game) === gameFilter)
-    } else if (gameFilter === EXPIRED_GAMES_FILTER) {
-      statusFilteredGames = expiredOpenGames
+    } else if (gameFilter === GAME_STATUS.OPEN) {
+      statusFilteredGames = selectedSportGames.filter(canEditPrediction)
     } else if (gameFilter !== ALL_GAMES_FILTER) {
       statusFilteredGames = selectedSportGames.filter((game) => game.status === gameFilter)
     }
@@ -698,7 +671,7 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
 
       return (!focusedGame || game.id === focusedGame) && matchesPhase && gameMatchesSearch(game, gameSearch)
     })
-  }, [expiredOpenGames, gameFilter, gameSearch, phaseFilter, selectedSportGames, focusedGame])
+  }, [gameFilter, gameSearch, phaseFilter, selectedSportGames, focusedGame])
   useSearchFocus(focusedGame, !loading && activeAdminTab === 'jogos' && filteredGames.some((game) => game.id === focusedGame), 'admin-game-')
   const gameFilterCounts = useMemo(
     () => ({
@@ -707,12 +680,11 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
       postponed: selectedSportGames.filter((game) => getMatchCondition(game) === 'postponed').length,
       cancelled: selectedSportGames.filter((game) => getMatchCondition(game) === 'cancelled').length,
       walkover: selectedSportGames.filter((game) => getMatchCondition(game) === 'walkover').length,
-      [GAME_STATUS.OPEN]: selectedSportGames.filter((game) => game.status === GAME_STATUS.OPEN).length,
-      [EXPIRED_GAMES_FILTER]: expiredOpenGames.length,
+      [GAME_STATUS.OPEN]: selectedSportGames.filter(canEditPrediction).length,
       [GAME_STATUS.CLOSED]: selectedSportGames.filter((game) => game.status === GAME_STATUS.CLOSED).length,
       [GAME_STATUS.FINISHED]: selectedSportGames.filter((game) => game.status === GAME_STATUS.FINISHED).length,
     }),
-    [expiredOpenGames.length, selectedSportGames],
+    [selectedSportGames],
   )
   const getPendingParticipants = (gamePredictions) => {
     const usersWithPrediction = new Set(
@@ -733,12 +705,11 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
       times: teams.length,
       jogos: games.length,
       palpites: predictions.length,
-      abertos: games.filter((game) => game.status === GAME_STATUS.OPEN).length,
+      abertos: games.filter(canEditPrediction).length,
       encerrados: games.filter((game) => game.status === GAME_STATUS.CLOSED).length,
       finalizados: games.filter((game) => game.status === GAME_STATUS.FINISHED).length,
-      prazoVencido: allExpiredOpenGames.length,
     }
-  }, [allExpiredOpenGames.length, games, participants, predictions, sports.length, teams.length])
+  }, [games, participants, predictions, sports.length, teams.length])
 
   if (!isMaster) {
     return (
@@ -827,7 +798,6 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
       timeA: game.timeA || '',
       timeB: game.timeB || '',
       dataHora: toDateTimeLocalValue(game.dataHora),
-      limitePalpites: toDateTimeLocalValue(game.limitePalpites || game.dataHora),
       placarA: game.placarA ?? '',
       placarB: game.placarB ?? '',
       status: game.status || GAME_STATUS.OPEN,
@@ -1077,7 +1047,6 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
           timeA: game.timeA,
           timeB: game.timeB,
           dataHora: game.dataHora,
-          limitePalpites: game.limitePalpites,
           status: GAME_STATUS.CLOSED,
           tournamentId,
           tournamentName: bracketForm.tournamentName.trim(),
@@ -1192,21 +1161,6 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
     })
   }
 
-  const handleCloseExpiredGames = () => {
-    if (!expiredOpenGames.length) {
-      setMessage('Não há jogos abertos com prazo vencido.')
-      return
-    }
-
-    confirmAdminAction({
-      title: 'Encerrar jogos vencidos',
-      description: `Encerrar ${expiredOpenGames.length} jogo(s) aberto(s) cujo prazo de palpite já passou? Participantes não poderão mais editar esses palpites.`,
-      confirmLabel: 'Encerrar vencidos',
-      action: () => Promise.all(expiredOpenGames.map((game) => closeGame(game.id))),
-      successMessage: `${expiredOpenGames.length} jogo(s) encerrado(s) com sucesso.`,
-    })
-  }
-
   if (loading) {
     return <LoadingState label="Carregando área administrativa…" variant="admin" error={message} />
   }
@@ -1265,10 +1219,6 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
           <span>Finalizados</span>
           <strong>{stats.finalizados}</strong>
         </article>
-        <article className="stat-card">
-          <span>Prazo vencido</span>
-          <strong>{stats.prazoVencido}</strong>
-        </article>
       </div></details>
 
       <div className="admin-workspace">
@@ -1310,7 +1260,6 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
       <Suspense fallback={<LoadingState label="Abrindo ferramenta…" variant="admin" />}>
       {focusTarget && activeAdminTab === focusTarget.tab && (!focusTarget.sportId || selectedSportId === focusTarget.sportId) && (focusTarget.kind !== 'game' || focusedGame) && (focusTarget.kind !== 'player' || rosterTeamId === focusTarget.teamId) ? <div className="search-focus-note"><span>Busca geral: <strong>{focusTarget.label}</strong></span>{focusedGame ? <button type="button" className="btn btn-outline btn-small" onClick={() => setFocusedGame('')}>Mostrar outros jogos</button> : null}</div> : null}
       {classSetup.loading ? <p role="status" className="alert">Preparando as turmas de todos os esportes…</p> : classSetup.error ? <div role="alert" className="alert alert-error">Não foi possível completar o cadastro das turmas: {classSetup.error} <button className="btn btn-outline btn-small" type="button" onClick={() => { setClassSetup({ loading: true, error: '', created: 0, updated: 0 }); setClassSetupAttempt((value) => value + 1) }}>Tentar novamente</button></div> : classSetup.created || classSetup.updated ? <p role="status" className="alert alert-success">Turmas preparadas nas modalidades e turnos participantes. Os cadastros existentes foram preservados.</p> : null}
-      {deadlineSetupError ? <div role="alert" className="alert alert-error">Não foi possível atualizar os prazos dos jogos para 5 minutos antes: {deadlineSetupError} <button className="btn btn-outline btn-small" type="button" onClick={() => setDeadlineSetupAttempt((value) => value + 1)}>Tentar atualizar prazos</button></div> : null}
 
       {SHIFT_ADMIN_TABS.includes(activeAdminTab) ? <ShiftTabs value={selectedShift} onChange={changeShift} counts={Object.fromEntries(['manha', 'tarde'].map((turno) => [turno, teams.filter((team) => getTeamShift(team) === turno && (!selectedSport || team.sportId === selectedSport.id)).length]))} /> : null}
 
@@ -1774,7 +1723,7 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
           />
         ) : null}
 
-        <p className="form-hint">O sorteio define os grupos e confrontos. Os jogos serão salvos sem data e com palpites fechados. Depois, use Editar jogo para preencher os dias e horários; o prazo dos palpites será calculado automaticamente. Local, duração e coletes ficam na preparação de cada partida.</p>
+        <p className="form-hint">O sorteio define os grupos e confrontos. Use Editar jogo para preencher os dias e horários antes de abrir os palpites. Local, duração e coletes ficam na preparação de cada partida.</p>
 
         <div className="form-actions bracket-action-bar">
           <button
@@ -1907,16 +1856,8 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
               required
             />
           </label>
-          <label>
-            Palpites até (automático)
-            <input
-              type="datetime-local"
-              value={predictionDeadlineInput(form)}
-              readOnly
-            />
-          </label>
         </div>
-        <p className="form-hint">Palpites fecham automaticamente 5 minutos antes do jogo. Local, área, duração e coletes são definidos em Preparar partida.</p>
+        <p className="form-hint">Os palpites fecham quando a comissão inicia a partida. Defina local, área, duração e coletes em Preparar partida.</p>
         {!selectedSportTeams.length ? (
           <div className="form-hint">
             Cadastre times na aba Times para escolher Time A e Time B por lista, sem digitar tudo de novo.
@@ -1931,14 +1872,6 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
         <div className="form-actions">
           <button className="btn btn-primary" type="submit" disabled={saving}>
             {saving ? 'Salvando...' : form.id ? 'Salvar alterações' : 'Cadastrar jogo'}
-          </button>
-          <button
-            className="btn btn-danger expired-action-button"
-            type="button"
-            disabled={saving || !expiredOpenGames.length}
-            onClick={handleCloseExpiredGames}
-          >
-            Encerrar todos vencidos ({expiredOpenGames.length})
           </button>
           <button
             className="btn btn-outline"
@@ -2006,7 +1939,6 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
                 filteredGames.map((game) => {
                 const gamePredictions = predictionsByGame.get(game.id) || []
                 const pendingPredictions = getPendingPredictionCount(gamePredictions)
-                const deadlineExpired = game.status === GAME_STATUS.OPEN && !isPredictionDeadlineOpen(game)
                 const matchState = getMatchState(game)
                 const isLive = matchState === MATCH_STATE.LIVE
 
@@ -2018,7 +1950,6 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
                       'admin-game-row-detailed',
                       focusedGame === game.id ? 'is-search-focused' : '',
                       `game-status-${game.status}`,
-                      deadlineExpired ? 'is-deadline-expired' : '',
                     ]
                       .filter(Boolean)
                       .join(' ')}
@@ -2033,11 +1964,9 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
                       <MatchDetails game={game} />
                       <MatchNotice game={game} />
                       <span>{formatDateTime(game.dataHora)}</span>
-                      <span>Palpites até {formatDateTime(game.limitePalpites)}</span>
                       <MatchBadge game={game} />
                       {isMatchPrepared(game, teams) ? <span className="prepared-badge">Pronta para iniciar</span> : null}
                       <span className={`status-badge status-${game.status}`}>{STATUS_LABELS[game.status]}</span>
-                      {deadlineExpired ? <span className="status-badge status-expired">Prazo vencido</span> : null}
                     </div>
                     <div className="initial-score"><span>{isLive ? 'Ao vivo' : matchState === MATCH_STATE.FINISHED ? 'Resultado' : 'Preparação'}</span><strong>{getMatchCondition(game) === 'walkover' ? 'W.O.' : [MATCH_STATE.LIVE, MATCH_STATE.FINISHED].includes(matchState) ? <MatchScore game={game} /> : matchState === MATCH_STATE.SCHEDULED ? 'A iniciar' : 'A reagendar'}</strong></div>
                     <AdminGameActions game={game} prepared={isMatchPrepared(game, teams)} onQuickStart={(item) => runAdminAction(() => startPreparedGames([item.id]), 'Partida iniciada ao vivo.')} saving={saving} hasPredictions={gamePredictions.length > 0} onStart={(item) => setStartingMatchId(item.id)} onManage={(item, tab) => setManagedMatch({ id: item.id, tab })} onEdit={editGame} onClosePredictions={(item) => runAdminAction(() => closeGame(item.id), 'Palpites bloqueados.')} onReopen={(item) => confirmAdminAction({ title: 'Reabrir partida', description: 'Reabrir este jogo e remover o resultado publicado?', confirmLabel: 'Reabrir partida', impact: item.status === GAME_STATUS.FINISHED ? { game: item, candidate: { status: 'aberto', expectedScoreRevision: item.scoreRevision || 0 } } : undefined, action: () => reopenGame(item.id), successMessage: 'Partida reaberta com sucesso.' })} onDelete={(item) => confirmAdminAction({ title: 'Excluir jogo', description: 'Excluir este jogo e seus registros?', confirmLabel: 'Excluir jogo', action: () => deleteGame(item.id), successMessage: 'Jogo excluído com sucesso.' })} />
