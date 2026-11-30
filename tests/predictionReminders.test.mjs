@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { claimReminder, reminderCandidates } from '../src/utils/predictionReminders.js'
 const game = { id: 'one', status: 'aberto', timeA: 'A', timeB: 'B', dataHora: '2026-11-10T15:00:00Z' }
 const at = (time) => new Date(`2026-11-10T${time}:00Z`)
-test('reminders concern unsubmitted predictions before the five-minute cutoff, including unsent drafts', () => {
-  assert.equal(reminderCandidates([game], [], at('14:44'), 10).length, 0)
-  assert.equal(reminderCandidates([game], [], at('14:45'), 10).length, 1)
-  assert.equal(reminderCandidates([game], [{ gameId: 'one' }], at('14:46'), 10).length, 0)
-  assert.equal(reminderCandidates([game], [], at('14:55'), 10).length, 0)
+test('reminders use the scheduled start and concern only open games with unsubmitted predictions', () => {
+  assert.equal(reminderCandidates([game], [], at('14:49'), 10).length, 0)
+  assert.equal(reminderCandidates([game], [], at('14:50'), 10).length, 1)
+  assert.equal(reminderCandidates([game], [{ gameId: 'one' }], at('14:51'), 10).length, 0)
+  assert.equal(reminderCandidates([game], [], at('15:00'), 10).length, 0)
   for (const fields of [{ status: 'encerrado' }, { liveStatus: 'live' }, { startedAt: new Date() }, { deletionPending: true }, { matchCondition: 'walkover' }, { matchCondition: 'cancelled' }, { matchCondition: 'postponed' }, { dataHora: '' }]) {
     assert.equal(reminderCandidates([{ ...game, ...fields }], [], at('14:50'), 10).length, 0)
   }

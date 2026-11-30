@@ -9,7 +9,8 @@
 .quick-filters { margin: 10px 0 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-strong); }
 .quick-filters summary { min-height: 44px; padding: 12px; color: var(--muted); cursor: pointer; font-size: .85rem; }
 .quick-filters > div { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 12px 12px; }
-.quick-filters label, .quick-game-picker { display: grid; min-width: 0; gap: 5px; font-size: .8rem; font-weight: 650; }
+.quick-filters label, .quick-game-picker, .quick-day-filter { display: grid; min-width: 0; gap: 5px; font-size: .8rem; font-weight: 650; }
+.quick-day-filter { max-width: 20rem; margin: 12px 0; }
 .quick-predictions select { width: 100%; max-width: 100%; min-height: 48px; font-size: 16px; }
 .quick-game-picker { grid-column: 1 / -1; margin: 0; }
 .quick-prediction-card { padding: clamp(16px, 4vw, 24px); border: 1px solid var(--border); border-radius: 16px; background: var(--surface-strong); box-shadow: 0 8px 24px #00000008; }

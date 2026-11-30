@@ -78,7 +78,7 @@ export async function resetRehearsal() {
         }
       }
       write(`games/${gameId}`, { sportId, esporteNome: sport.nome, scoringMode: sport.scoringMode, volleyballBestOf: 3, winPoints: 3, drawPoints: 1, lossPoints: 0, timeA: names[0], timeB: names[1], teamIdA: teamIds[0], teamIdB: teamIds[1], turmaA: names[0], turmaB: names[1], turno: sport.turno,
-        fase: 'Fase de grupos', groupName: 'Grupo de ensaio', stageType: 'group', tournamentId: `torneio-ensaio-${sport.id}`, tournamentName: 'ENSAIO LOCAL', dataHora: start, limitePalpites: new Date(start.getTime() - 5 * 60000), status: 'aberto', liveStatus: 'scheduled', matchCondition: 'normal',
+        fase: 'Fase de grupos', groupName: 'Grupo de ensaio', stageType: 'group', tournamentId: `torneio-ensaio-${sport.id}`, tournamentName: 'ENSAIO LOCAL', dataHora: start, status: 'aberto', liveStatus: 'scheduled', matchCondition: 'normal',
         venue: sport.venue, venueArea: sport.classes.length > 1 ? `${sport.nome} · Quadra ${index + 1}` : '', vestA: 'Azul', vestB: 'Vermelho', durationMinutes: 20, liveScoreA: 0, liveScoreB: 0, placarA: null, placarB: null, scoreRevision: 0, setScores: [], currentSet: { a: 0, b: 0 }, liveEvents: [], scorerStats: [], createdAt: now, updatedAt: now })
     }
   }

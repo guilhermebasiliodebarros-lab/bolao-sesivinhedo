@@ -34,7 +34,7 @@ test('quick entry requires two explicit nonnegative integer scores for goals and
     assert.equal(validQuickScore(game, '10001', '1'), false)
   }
 })
-test('quick queue prioritizes the nearest closing game without mutating the subscription order', () => {
+test('quick queue orders games by their scheduled start without mutating the subscription order', () => {
   const games = [{ id: 'late', dataHora: '2026-11-10T16:00' }, { id: 'undated' }, { id: 'soon', dataHora: '2026-11-10T14:00' }]
   assert.deepEqual(orderQuickGames(games).map((game) => game.id), ['soon', 'late', 'undated'])
   assert.deepEqual(games.map((game) => game.id), ['late', 'undated', 'soon'])

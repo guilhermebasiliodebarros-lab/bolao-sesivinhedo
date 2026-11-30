@@ -150,7 +150,7 @@ Em **Campeonato → Relatório final / PDF**, escolha os filtros e use **Conferi
 
 Com o ensaio aberto, `npm run validar:evolucao` verifica essas funções, incluindo apuração com o navegador fechado e PDFs com muitas páginas, apenas no projeto fictício.
 
-Palpites fecham cinco minutos antes do horário do jogo e também ficam bloqueados quando a organização inicia a partida. A conta master opera o evento; a conta `sesivinhedo` é de consulta. Para participar dos palpites, utilize uma conta normal de participante.
+Palpites de uma partida aberta ficam disponíveis até a organização iniciá-la, inclusive após o horário previsto. Use a conta master para operar o evento, `sesivinhedo` para consulta e uma conta de participante para enviar palpites.
 
 ## Preparação do site oficial
 

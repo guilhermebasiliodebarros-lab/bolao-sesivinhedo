@@ -4133,7 +4133,7 @@ select:focus {
 .sport-filter-button:hover { border-color: var(--red); }
 .sport-filter-button.is-active { color: var(--red); background: var(--red-soft); border-color: var(--red); }
 .sport-filter-button .sport-filter-icon { font-size: 1.1rem; }
-.public-filter-panel.public-filter-panel-compact { grid-template-columns: minmax(0, 1fr) minmax(180px, 0.45fr); }
+.public-filter-panel.public-filter-panel-compact { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.2fr) minmax(0, 0.8fr); }
 .calendar-sport-group { display: grid; gap: 12px; padding: 22px 0; border-top: 1px solid var(--border); }
 .calendar-sport-group > .section-heading h2 { margin: 0; }
 .calendar-sport-group .calendar-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 24px; }

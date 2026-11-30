@@ -1161,6 +1161,19 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
     })
   }
 
+  const handleReopenGame = (game) => {
+    const reopeningResult = game.status === GAME_STATUS.FINISHED
+    const title = reopeningResult ? 'Reabrir resultado' : 'Reabrir palpites'
+    confirmAdminAction({
+      title,
+      description: reopeningResult ? 'Remover o resultado publicado e manter os palpites fechados?' : 'Permitir que os participantes enviem ou editem seus palpites até a partida começar?',
+      confirmLabel: title,
+      impact: reopeningResult ? { game, candidate: { status: GAME_STATUS.CLOSED, expectedScoreRevision: game.scoreRevision || 0 } } : undefined,
+      action: () => reopenGame(game.id),
+      successMessage: reopeningResult ? 'Resultado reaberto.' : 'Palpites reabertos.',
+    })
+  }
+
   if (loading) {
     return <LoadingState label="Carregando área administrativa…" variant="admin" error={message} />
   }
@@ -1969,7 +1982,7 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
                       <span className={`status-badge status-${game.status}`}>{STATUS_LABELS[game.status]}</span>
                     </div>
                     <div className="initial-score"><span>{isLive ? 'Ao vivo' : matchState === MATCH_STATE.FINISHED ? 'Resultado' : 'Preparação'}</span><strong>{getMatchCondition(game) === 'walkover' ? 'W.O.' : [MATCH_STATE.LIVE, MATCH_STATE.FINISHED].includes(matchState) ? <MatchScore game={game} /> : matchState === MATCH_STATE.SCHEDULED ? 'A iniciar' : 'A reagendar'}</strong></div>
-                    <AdminGameActions game={game} prepared={isMatchPrepared(game, teams)} onQuickStart={(item) => runAdminAction(() => startPreparedGames([item.id]), 'Partida iniciada ao vivo.')} saving={saving} hasPredictions={gamePredictions.length > 0} onStart={(item) => setStartingMatchId(item.id)} onManage={(item, tab) => setManagedMatch({ id: item.id, tab })} onEdit={editGame} onClosePredictions={(item) => runAdminAction(() => closeGame(item.id), 'Palpites bloqueados.')} onReopen={(item) => confirmAdminAction({ title: 'Reabrir partida', description: 'Reabrir este jogo e remover o resultado publicado?', confirmLabel: 'Reabrir partida', impact: item.status === GAME_STATUS.FINISHED ? { game: item, candidate: { status: 'aberto', expectedScoreRevision: item.scoreRevision || 0 } } : undefined, action: () => reopenGame(item.id), successMessage: 'Partida reaberta com sucesso.' })} onDelete={(item) => confirmAdminAction({ title: 'Excluir jogo', description: 'Excluir este jogo e seus registros?', confirmLabel: 'Excluir jogo', action: () => deleteGame(item.id), successMessage: 'Jogo excluído com sucesso.' })} />
+                    <AdminGameActions game={game} prepared={isMatchPrepared(game, teams)} onQuickStart={(item) => runAdminAction(() => startPreparedGames([item.id]), 'Partida iniciada ao vivo.')} saving={saving} hasPredictions={gamePredictions.length > 0} onStart={(item) => setStartingMatchId(item.id)} onManage={(item, tab) => setManagedMatch({ id: item.id, tab })} onEdit={editGame} onClosePredictions={(item) => runAdminAction(() => closeGame(item.id), 'Palpites bloqueados.')} onReopen={handleReopenGame} onDelete={(item) => confirmAdminAction({ title: 'Excluir jogo', description: 'Excluir este jogo e seus registros?', confirmLabel: 'Excluir jogo', action: () => deleteGame(item.id), successMessage: 'Jogo excluído com sucesso.' })} />
                     <div className="prediction-counts">
                       <span>{gamePredictions.length} palpite(s)</span>
                       <strong>{pendingPredictions} pendente(s)</strong>

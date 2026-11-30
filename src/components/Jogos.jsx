@@ -4,7 +4,9 @@ import { getGameShift } from '../utils/schoolShifts.js'
 import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../context/useAuth.js'
 import { canEditPrediction, GAME_STATUS, subscribeGames, subscribeUserPredictions } from '../services/bolaoService.js'
-import { gameMatchesSearch, groupPredictionGames, getUniqueGamePhases } from '../utils/game.js'
+import { gameMatchesSearch, getUniqueGamePhases } from '../utils/game.js'
+import { formatCalendarDay, getCalendarDays, groupCalendarDays } from '../utils/calendarExplorer.js'
+import { schoolDay } from '../utils/tvSchedule.js'
 import SportFilter from './SportFilter.jsx'
 import { getMatchState, getMatchCondition, MATCH_STATE } from '../utils/match.js'
 import EmptyState from './EmptyState.jsx'
@@ -29,9 +31,10 @@ export default function Jogos({ onNavigate, onQuickMode, focusTarget }) {
   const [games, setGames] = useState([])
   const [predictions, setPredictions] = useState([])
   const [predictionUser, setPredictionUser] = useState(null)
-  const [activeFilter, setActiveFilter] = useState(ALL_ITEMS_FILTER)
+  const [activeFilter, setActiveFilter] = useState(() => isParticipant && !focusTarget ? GAME_STATUS.OPEN : ALL_ITEMS_FILTER)
   const [sportFilter, setSportFilter] = useState(focusTarget?.sportId || ALL_ITEMS_FILTER)
   const [turno, setTurno] = useState('')
+  const [day, setDay] = useState('')
   const [phaseFilter, setPhaseFilter] = useState(ALL_ITEMS_FILTER)
   const [searchTerm, setSearchTerm] = useState(focusTarget?.searchText || '')
   const [focusedGame, setFocusedGame] = useState(focusTarget?.gameId || '')
@@ -61,13 +64,15 @@ export default function Jogos({ onNavigate, onQuickMode, focusTarget }) {
   const predictionsByGame = useMemo(() => {
     return new Map((user && predictionUser === user.uid ? predictions : []).map((prediction) => [prediction.gameId, prediction]))
   }, [predictions, predictionUser, user])
-  const openGamesAll = useMemo(() => games.filter(canEditPrediction), [games])
+  const dateOptions = useMemo(() => getCalendarDays(games), [games])
+  const gamesForDay = useMemo(() => day ? games.filter((game) => schoolDay(game.dataHora) === day) : games, [games, day])
+  const openGamesAll = useMemo(() => gamesForDay.filter(canEditPrediction), [gamesForDay])
   const pendingOpenGames = useMemo(
     () => openGamesAll.filter((game) => !predictionsByGame.has(game.id)),
     [openGamesAll, predictionsByGame],
   )
   const allOpenGamesGuessed = Boolean(isParticipant && openGamesAll.length > 0 && pendingOpenGames.length === 0)
-  const sportGames = useMemo(() => games.filter((game) => (!turno || getGameShift(game) === turno) && (sportFilter === ALL_ITEMS_FILTER || game.sportId === sportFilter || game.esporteNome === sportFilter)), [games, sportFilter, turno])
+  const sportGames = useMemo(() => gamesForDay.filter((game) => (!turno || getGameShift(game) === turno) && (sportFilter === ALL_ITEMS_FILTER || game.sportId === sportFilter || game.esporteNome === sportFilter)), [gamesForDay, sportFilter, turno])
   const gameCounts = useMemo(
     () => ({
       [ALL_ITEMS_FILTER]: sportGames.length,
@@ -86,17 +91,15 @@ export default function Jogos({ onNavigate, onQuickMode, focusTarget }) {
 
   const phaseOptions = useMemo(() => getUniqueGamePhases(games), [games])
   const visibleGames = useMemo(() => {
-    return games.filter((game) => {
+    return sportGames.filter((game) => {
       const matchesStatus = activeFilter === ALL_ITEMS_FILTER || (activeFilter === GAME_STATUS.OPEN ? canEditPrediction(game) : activeFilter === GAME_STATUS.CLOSED ? game.status === GAME_STATUS.CLOSED || (game.status === GAME_STATUS.OPEN && !canEditPrediction(game)) : activeFilter === 'ao-vivo' ? getMatchState(game) === MATCH_STATE.LIVE : ['postponed', 'cancelled', 'walkover'].includes(activeFilter) ? getMatchCondition(game) === activeFilter : game.status === activeFilter)
-      const matchesSport =
-        sportFilter === ALL_ITEMS_FILTER || game.sportId === sportFilter || game.esporteNome === sportFilter
       const matchesPhase = phaseFilter === ALL_ITEMS_FILTER || game.fase === phaseFilter
 
-      return (!turno || getGameShift(game) === turno) && (!focusedGame || game.id === focusedGame) && matchesStatus && matchesSport && matchesPhase && gameMatchesSearch(game, searchTerm)
+      return (!focusedGame || game.id === focusedGame) && matchesStatus && matchesPhase && gameMatchesSearch(game, searchTerm)
     })
-  }, [activeFilter, games, phaseFilter, searchTerm, sportFilter, focusedGame, turno])
+  }, [activeFilter, sportGames, phaseFilter, searchTerm, focusedGame])
   useSearchFocus(focusedGame, !loading && (!isParticipant || predictionUser === user?.uid), 'game-')
-  const groupedGames = useMemo(() => groupPredictionGames(visibleGames), [visibleGames])
+  const groupedGames = useMemo(() => groupCalendarDays(visibleGames), [visibleGames])
 
   if (loading || (isParticipant && predictionUser !== user?.uid)) {
     return <LoadingState label="Buscando jogos…" variant="cards" count={6} error={error} />
@@ -133,7 +136,7 @@ export default function Jogos({ onNavigate, onQuickMode, focusTarget }) {
           <p>
             {openGamesAll.length
               ? `${guessedOpenGames} de ${openGamesAll.length} jogo(s) aberto(s) já têm palpite.`
-              : 'Quando novos jogos abrirem, eles aparecem aqui com prazo e contagem regressiva.'}
+              : 'Os jogos disponíveis para palpitar aparecem na aba Abertos.'}
           </p>
           <div className="progress-track" aria-label={`Progresso dos palpites ${guessProgress}%`}>
             <span style={{ width: `${guessProgress}%` }} />
@@ -141,7 +144,7 @@ export default function Jogos({ onNavigate, onQuickMode, focusTarget }) {
         </div>
         <div className="quick-stat-grid" aria-label="Contadores de jogos">
           <span>
-            <strong>{games.length}</strong>
+            <strong>{gamesForDay.length}</strong>
             Total
           </span>
           <span>
@@ -153,7 +156,7 @@ export default function Jogos({ onNavigate, onQuickMode, focusTarget }) {
             Faltam
           </span>
           <span>
-            <strong>{games.filter((game) => game.status === GAME_STATUS.FINISHED).length}</strong>
+            <strong>{gamesForDay.filter((game) => game.status === GAME_STATUS.FINISHED).length}</strong>
             Finalizados
           </span>
         </div>
@@ -163,7 +166,7 @@ export default function Jogos({ onNavigate, onQuickMode, focusTarget }) {
         <div className="completion-banner" role="status">
           <div>
             <span className="eyebrow">Tudo em dia</span>
-            <strong>Você já palpitou todos os jogos abertos.</strong>
+            <strong>{day ? 'Você já palpitou todos os jogos abertos deste dia.' : 'Você já palpitou todos os jogos abertos.'}</strong>
             <p>Agora é só acompanhar os resultados e esperar a organização liberar novos jogos.</p>
           </div>
           <button className="btn btn-outline btn-small" type="button" onClick={() => onNavigate('palpites')}>
@@ -191,6 +194,13 @@ export default function Jogos({ onNavigate, onQuickMode, focusTarget }) {
 
       <div className="public-filter-panel public-filter-panel-compact">
         <label>
+          Dia dos jogos
+          <select value={day} onChange={(event) => setDay(event.target.value)}>
+            <option value="">Todos os dias</option>
+            {dateOptions.map((date) => <option value={date} key={date}>{formatCalendarDay(date)}</option>)}
+          </select>
+        </label>
+        <label>
           Buscar
           <input
             type="search"
@@ -215,10 +225,9 @@ export default function Jogos({ onNavigate, onQuickMode, focusTarget }) {
       {groupedGames.length ? (
         <div className="game-groups">
           {groupedGames.map((group) => (
-            <section className="game-group" key={group.key}>
+            <section className="game-group" key={group.id}>
               <div className="section-heading">
-                <h2>{group.esporteNome}</h2>
-                <span>{group.stage}</span>
+                <h2>{group.nome}</h2>
               </div>
               <div className="game-grid">
                 {group.games.map((game) => (
@@ -237,7 +246,7 @@ export default function Jogos({ onNavigate, onQuickMode, focusTarget }) {
         <div className="game-grid">
           <EmptyState
             title="Nenhum jogo encontrado"
-            description="Quando o administrador cadastrar jogos, eles aparecem nesta página."
+            description="Escolha outro dia ou ajuste os filtros para ver mais partidas."
             action={
               <button className="btn btn-outline" type="button" onClick={() => onNavigate('classificacao')}>
                 Ver ranking

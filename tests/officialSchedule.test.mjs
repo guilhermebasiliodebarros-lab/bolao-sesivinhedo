@@ -56,14 +56,13 @@ test('court reservations fit, and secondary sports have their own simultaneous m
   assert(!plan.officialGames.some((game) => /cultural|organiza/i.test(game.esporteNome)))
 })
 
-test('dates, short finals and five-minute deadlines keep Sao Paulo school time', () => {
+test('scheduled dates and short finals keep Sao Paulo school time', () => {
   const plan = buildOfficialSchedulePlan(initial(), { predictionPolicy: 'open-defined' })
   const first = plan.officialGames.find((game) => game.officialSchedule.key === 'manha-basquete-grupo-a-1-a_3-a')
   assert.equal(first.dataHora.toISOString(), '2026-11-30T10:30:00.000Z')
-  assert.equal(first.limitePalpites.toISOString(), '2026-11-30T10:25:00.000Z')
   for (const game of plan.officialGames) {
     assert.equal(schoolDay(game.dataHora), game.officialSchedule.date)
-    assert.equal(game.dataHora - game.limitePalpites, 300000)
+    assert.equal('limitePalpites' in game, false)
     assert.equal(game.dataHoraFim - game.dataHora, game.durationMinutes * 60000)
     assert.equal(game.status, game.stageType === 'group' ? 'aberto' : 'encerrado')
     if (game.scoringMode === 'sets') assert.equal(game.volleyballBestOf, 3)

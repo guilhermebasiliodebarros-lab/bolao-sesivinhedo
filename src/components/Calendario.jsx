@@ -11,7 +11,7 @@ import {
   subscribeUserPredictions,
 } from '../services/bolaoService.js'
 import { getGameStageLabel, getUniqueGamePhases, groupGamesBySport } from '../utils/game.js'
-import { CALENDAR_STATES, eventOverview, filterCalendarGames, formatCalendarDay, formatCalendarTime, groupCalendarDays } from '../utils/calendarExplorer.js'
+import { CALENDAR_STATES, eventOverview, filterCalendarGames, formatCalendarDay, formatCalendarTime, getCalendarDays, groupCalendarDays } from '../utils/calendarExplorer.js'
 import { schoolDay } from '../utils/tvSchedule.js'
 import { getMatchState, MATCH_STATE } from '../utils/match.js'
 import MatchOverview from './MatchOverview.jsx'
@@ -108,7 +108,7 @@ export default function Calendario({ onNavigate, focusTarget }) {
   }, [isParticipant, user])
 
   const phaseOptions = useMemo(() => getUniqueGamePhases(games), [games])
-  const dateOptions = useMemo(() => [...new Set(games.map((game) => schoolDay(game.dataHora)).filter(Boolean))].sort(), [games])
+  const dateOptions = useMemo(() => getCalendarDays(games), [games])
   const venueOptions = useMemo(() => [...new Set(games.map((game) => game.venue).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')), [games])
   const filteredGames = useMemo(() => filterCalendarGames(games, {
     sport: sportFilter === ALL_ITEMS_FILTER ? '' : sportFilter,

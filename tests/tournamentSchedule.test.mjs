@@ -9,7 +9,7 @@ function fixtures() {
   const games = []
   groups.forEach((teams, group) => teams.forEach((timeA, index) => teams.slice(index + 1).forEach((timeB) => {
     const at = new Date(Date.UTC(2026, 10, 30, 10, 10 + games.length * 12))
-    games.push({ id: `game-${games.length}`, sportId: 'football', tournamentId: 'cup', timeA, timeB, groupName: `Grupo ${group ? 'B' : 'A'}`, stageType: 'group', status: 'aberto', dataHora: at.toISOString(), limitePalpites: new Date(at.getTime() - 3600000).toISOString() })
+    games.push({ id: `game-${games.length}`, sportId: 'football', tournamentId: 'cup', timeA, timeB, groupName: `Grupo ${group ? 'B' : 'A'}`, stageType: 'group', status: 'aberto', dataHora: at.toISOString() })
   })))
   return games
 }
@@ -35,7 +35,7 @@ test('two four-team groups replace repeated games with at least two other matche
   const ninth = plan.after.filter((game) => [game.timeA, game.timeB].includes('9B'))
   assert.deepEqual(ninth.map((game) => eventDate(game.dataHora).toISOString().slice(11, 16)), ['10:10', '10:58', '11:46'])
   assert.deepEqual(plan.after.map((game) => eventDate(game.dataHora).getTime()).sort(), games.map((game) => eventDate(game.dataHora).getTime()).sort())
-  plan.after.forEach((game) => assert.equal(eventDate(game.dataHora) - eventDate(game.limitePalpites), 300000))
+  assert(plan.after.every((game) => game.status === 'aberto' && !('limitePalpites' in game)))
   assert.equal(buildScheduleRedistribution(plan.after, now).changes.length, 0)
 })
 

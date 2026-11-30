@@ -10,6 +10,7 @@ import {
 } from '../services/bolaoService.js'
 import { formatDateTime, formatPoints } from '../utils/format.js'
 import { getGameStageLabel } from '../utils/game.js'
+import { sortCalendarGames } from '../utils/calendarExplorer.js'
 import EmptyState from './EmptyState.jsx'
 import GameCard from './GameCard.jsx'
 import LoadingState from './LoadingState.jsx'
@@ -48,7 +49,7 @@ export default function Dashboard({ onNavigate }) {
     return new Map(predictions.map((prediction) => [prediction.gameId, prediction]))
   }, [predictions])
 
-  const openGamesAll = games.filter(canEditPrediction)
+  const openGamesAll = sortCalendarGames(games.filter(canEditPrediction))
   const openGames = openGamesAll.slice(0, 4)
   const gamesById = useMemo(() => new Map(games.map((game) => [game.id, game])), [games])
   const scoredHistory = predictions

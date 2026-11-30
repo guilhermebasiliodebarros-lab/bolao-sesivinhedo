@@ -30,7 +30,7 @@ A execução acima gera apenas uma prévia. Para aplicar a mesma política:
 npm run agenda:oficial -- --project bolao-sesivinhedo --source-directory .. --prediction-policy open-defined --apply
 ```
 
-`open-defined` abre os jogos de grupos com equipes definidas e mantém as eliminatórias fechadas enquanto dependem dos classificados. Cada partida recebe início, fim, duração e prazo de palpites cinco minutos antes do início. O local e a meia-quadra são preenchidos quando indicados no cronograma. O PDF das modalidades secundárias não informa os locais, então a agenda mantém qualquer local já cadastrado. A organização pode abrir os palpites de uma eliminatória pelo painel depois de conhecer seus dois participantes, respeitando o mesmo prazo.
+`open-defined` abre os jogos de grupos com equipes definidas e mantém as eliminatórias fechadas enquanto dependem dos classificados. Cada partida recebe início previsto, fim e duração. O local e a meia-quadra são preenchidos quando indicados no cronograma. O PDF das modalidades secundárias não informa os locais, então a agenda mantém qualquer local já cadastrado. A organização pode abrir os palpites de uma eliminatória depois de conhecer seus dois participantes. A partida aberta aceita palpites até a comissão iniciá-la.
 
 A importação reutiliza os identificadores dos confrontos que já estão cadastrados e cria as partidas que faltam com identificadores estáveis. Apresentação cultural, intervalos e montagem de redes são registrados junto aos dados de organização.
 

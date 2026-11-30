@@ -4,7 +4,7 @@ import { bracketScheduleConflicts, planBracketSchedule } from '../src/utils/brac
 import { eventDate, schoolDay } from '../src/utils/tvSchedule.js'
 import { findScheduleConflicts } from '../src/utils/scheduleConflicts.js'
 
-const options = { dataInicial: '2099-11-30T08:00', durationMinutes: 30, intervaloMinutos: 30, descansoMinutos: 10, limiteHorasAntes: 1 }
+const options = { dataInicial: '2099-11-30T08:00', durationMinutes: 30, intervaloMinutos: 30, descansoMinutos: 10 }
 const match = (id, a, b, extra = {}) => ({ id, sportId: 'f', turno: 'manha', tournamentId: 'new', timeA: a, timeB: b, stageType: 'group', groupName: 'Grupo A', durationMinutes: 30, dataHora: options.dataInicial, status: 'aberto', ...extra })
 const minutes = (value) => eventDate(value).getTime() / 60000
 
@@ -15,7 +15,7 @@ test('different sport registrations of the same class cannot overlap, including 
   const plan = planBracketSchedule(draft, existing, [], options)
   assert.equal(plan.error, '')
   assert.equal(plan.games[0].dataHora, '2099-11-30T08:40')
-  assert.equal(minutes(plan.games[0].dataHora) - minutes(plan.games[0].limitePalpites), 5)
+  assert.equal('limitePalpites' in plan.games[0], false)
   assert.equal(bracketScheduleConflicts(plan.games, existing, [], 10).length, 0)
   assert.deepEqual({ existing, draft }, copy)
   const secondary = planBracketSchedule([match('f', '1º B', '2º A')], existing, [], options)

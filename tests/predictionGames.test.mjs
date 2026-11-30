@@ -1,22 +1,22 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { groupPredictionGames, getGameStageLabel } from '../src/utils/game.js'
+import { getGameStageLabel } from '../src/utils/game.js'
+import { getCalendarDays, groupCalendarDays } from '../src/utils/calendarExplorer.js'
 
-const game = (id, extra = {}) => ({ id, sportId: 'futsal', esporteNome: 'Futsal', tournamentId: 'oficial-manha', fase: 'Fase de grupos', turno: 'manha', rodada: `Jogo ${id} · 2026-11-30`, ...extra })
+const game = (id, dataHora, extra = {}) => ({ id, dataHora, sportId: 'futsal', esporteNome: 'Futsal', fase: 'Fase de grupos', turno: 'manha', rodada: `Jogo ${id}`, ...extra })
 
-test('individual schedule numbers share one prediction grid without losing their labels or order', () => {
-  const games = [game('1'), game('2'), game('3')]
+test('prediction cards follow kickoff order across sports, keep match labels and group by day', () => {
+  const games = [game('3', '2026-12-01T07:30'), game('2', '2026-11-30T08:00'), game('1', '2026-11-30T07:30', { sportId: 'basquete', esporteNome: 'Basquete' })]
   const before = structuredClone(games)
-  const groups = groupPredictionGames(games)
-  assert.equal(groups.length, 1)
-  assert.deepEqual(groups[0].games.map((item) => item.id), ['1', '2', '3'])
-  assert.equal(groups[0].stage, 'Fase de grupos - Manhã')
+  const groups = groupCalendarDays(games)
+  assert.deepEqual(groups.map((group) => group.id), ['2026-11-30', '2026-12-01'])
+  assert.deepEqual(groups.map((group) => group.games.map((item) => item.id)), [['1', '2'], ['3']])
   assert.match(getGameStageLabel(groups[0].games[1]), /Jogo 2/)
   assert.deepEqual(games, before)
 })
 
-test('prediction groups keep sports, tournaments, phases and shifts separate', () => {
-  const games = [game('1'), game('2', { fase: 'Semifinal', rodada: 'Semifinal 1' }), game('3', { fase: 'Semifinal', rodada: 'Semifinal 2' }), game('4', { turno: 'tarde' }), game('5', { tournamentId: 'outro-torneio' }), game('6', { sportId: 'volei', esporteNome: 'Vôlei' })]
-  assert.deepEqual(groupPredictionGames(games).map((group) => group.games.map((item) => item.id)), [['1'], ['2', '3'], ['4'], ['5'], ['6']])
-  assert.deepEqual(groupPredictionGames([]), [])
+test('the date filter lists unique school-local dates and skips games with no time', () => {
+  const games = [game('2', '2026-12-01T04:00:00Z'), game('1', '2026-12-01T02:00:00Z'), game('3', '2026-11-30T16:00'), game('4', '')]
+  assert.deepEqual(getCalendarDays(games), ['2026-11-30', '2026-12-01'])
+  assert.equal(groupCalendarDays(games).at(-1).id, 'undated')
 })

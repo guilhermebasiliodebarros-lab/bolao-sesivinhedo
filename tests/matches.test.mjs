@@ -92,7 +92,7 @@ registerHooks({
 })
 const { normalizeGame, startGame, updateLiveScore, finalizeGame, reopenGame, closeGame, saveGame, canEditPrediction, savePlayer, deletePlayer, deleteTeam, importPlayers, saveAnnouncement, changeMatchCondition, saveMatchReport, loadMatchReport, calculateGroupStandings, saveMatchAttendance, saveBroadcastSettings, saveGamePreparation, startPreparedGames, controlMatchClock, saveSportRegulation, saveSport, recordLiveEvent, undoLiveEvent, redistributeTournamentSchedule, saveTeam, saveGames } = await import('../src/services/firestoreService.js')
 const { createThirdPlaceGame, saveDisciplinaryRecord, resolveDisciplinaryRecord } = await import('../src/services/firestoreService.js')
-const { ensureAutomaticPredictionDeadlines, getPredictionDeadline, isPredictionDeadlineOpen, savePrediction } = await import('../src/services/firestoreService.js')
+const { savePrediction } = await import('../src/services/firestoreService.js')
 const { saveCalendarGame, deleteGamesBulk } = await import('../src/services/firestoreService.js')
 const { applyScheduleDelay } = await import('../src/services/firestoreService.js')
 const { buildDelayImpact, delayPlanFingerprint, delayScheduleFingerprint } = await import('../src/utils/scheduleDelay.js')
@@ -270,7 +270,7 @@ test('visual scheduling rechecks other sports, requires the reviewed conflict si
   const conflicts = calendarConflicts(calendarCandidate(source, change), [source, game('volley')], [])
   await saveCalendarGame({ gameId: 'one', expectedFingerprint, change, acceptedConflicts: calendarConflictSignature(conflicts) })
   assert.equal(game().dataHora, change.dataHora)
-  assert.equal(game().limitePalpites, '2099-11-10T09:55')
+  assert.equal(canEditPrediction(game()), true)
   assert.equal(game().tournamentId, 'cup')
   assert.equal(game().status, 'aberto')
   assert.equal(game().preparation, null)
@@ -298,8 +298,8 @@ test('a reviewed delay updates all affected matches atomically and preserves sco
   assert.deepEqual(await applyScheduleDelay({ anchorId: 'one', minutes: 15, expectedSchedule: expected, expectedPlan: delayPlanFingerprint(plan) }), { changed: 2, maxDelay: 15 })
   assert.equal(game().dataHora, '2099-11-06T12:15')
   assert.equal(game('two').dataHora, '2099-11-06T12:45')
-  assert.equal(game().limitePalpites, '2099-11-06T12:10')
-  assert.equal(game('two').limitePalpites, '2099-11-06T12:40')
+  assert.equal(canEditPrediction(game()), false)
+  assert.equal(canEditPrediction(game('two')), true)
   assert.equal(game().status, 'encerrado')
   assert.equal(game().preparation, null)
   assert.equal(game('two').preparation, null)
@@ -396,46 +396,29 @@ test('bulk deletion reports partial completion accurately, restores remaining ga
   assert.equal(expected().length, 0)
 })
 
-test('new and edited matches derive the deadline automatically from kickoff, overriding supplied limits', async () => {
+test('editing the match schedule leaves legacy prediction limits unused and preserves betting status', async () => {
   await saveGame({ ...original, id: 'one', dataHora: '2099-11-10T10:00', limitePalpites: '2099-11-10T11:00' })
-  assert.equal(documents.get('games/one').limitePalpites.toISOString(), '2099-11-10T12:55:00.000Z')
-  assert.equal(game().limitePalpites, '2099-11-10T09:55')
-  await saveGame({ ...game(), dataHora: '2099-11-11T08:30', limitePalpites: '' })
-  assert.equal(game().limitePalpites, '2099-11-11T08:25')
+  assert.equal(documents.get('games/one').limitePalpites, original.limitePalpites)
+  assert.equal(game().dataHora, '2099-11-10T10:00')
+  await saveGame({ ...game(), dataHora: '2000-11-11T08:30' })
+  assert.equal(game().dataHora, '2000-11-11T08:30')
+  assert.equal(canEditPrediction(game()), true)
 })
 
-test('new and existing predictions are rejected at the exact cutoff and a stale open page cannot bypass a reschedule', async (context) => {
-  context.mock.timers.enable({ apis: ['Date'], now: new Date('2099-11-10T12:54:59.999Z') })
-  const data = { ...original, dataHora: '2099-11-10T10:00', limitePalpites: '2099-11-10T10:30' }
+test('predictions can be created and edited after the advertised time until the committee starts the game', async () => {
+  const data = { ...original, dataHora: '2000-11-10T10:00', limitePalpites: '2000-11-10T09:55' }
   documents.set('games/one', data)
   const args = { user: { uid: 'student' }, profile: { role: 'user', approvalStatus: 'approved', participaRanking: true, nome: 'Professor' }, game: { ...game(), dataHora: '2099-11-10T14:00' }, palpiteA: 2, palpiteB: 1 }
-  assert.equal(getPredictionDeadline(data).toISOString(), '2099-11-10T12:55:00.000Z')
-  assert.equal(isPredictionDeadlineOpen(data), true)
   await savePrediction(args)
+  await savePrediction({ ...args, palpiteA: 3 })
   const saved = structuredClone(documents.get('predictions/student_one'))
-  context.mock.timers.tick(1)
-  assert.equal(isPredictionDeadlineOpen(data), false)
+  assert.equal(saved.palpiteA, 3)
+  await startGame('one')
   assert.equal(canEditPrediction(game()), false)
-  await assert.rejects(savePrediction({ ...args, palpiteA: 3 }), /5 minutos/)
-  await assert.rejects(savePrediction({ ...args, user: { uid: 'other' } }), /5 minutos/)
+  await assert.rejects(savePrediction({ ...args, palpiteA: 4 }), /palpites/)
+  await assert.rejects(savePrediction({ ...args, user: { uid: 'other' } }), /palpites/)
   assert.deepEqual(documents.get('predictions/student_one'), saved)
   assert.equal(documents.has('predictions/other_one'), false)
-  documents.set('games/one', { ...data, dataHora: '2099-11-10T09:00' })
-  await assert.rejects(savePrediction(args), /5 minutos/)
-  assert.equal(isPredictionDeadlineOpen({ status: 'aberto' }), false)
-})
-
-test('the master sync updates legacy deadlines idempotently, preserving schedules, predictions, undated games and match results', async () => {
-  documents.set('games/undated', { ...original, tournamentId: 'cup', status: 'encerrado', dataHora: '', limitePalpites: null })
-  documents.set('games/finished', { ...original, status: 'finalizado', placarA: 2, placarB: 1 })
-  documents.set('games/live', { ...original, status: 'encerrado', liveStatus: 'live', startedAt: new Date() })
-  documents.set('predictions/student_one', { userId: 'student', gameId: 'one', palpiteA: 2, palpiteB: 1 })
-  const before = structuredClone([...documents])
-  assert.deepEqual(await ensureAutomaticPredictionDeadlines(), { updated: 1 })
-  assert.equal(documents.get('games/one').dataHora, original.dataHora)
-  assert.equal(documents.get('games/one').limitePalpites.toISOString(), '2099-11-06T14:55:00.000Z')
-  for (const [path, value] of before.filter(([path]) => path !== 'games/one')) assert.deepEqual(documents.get(path), value)
-  assert.deepEqual(await ensureAutomaticPredictionDeadlines(), { updated: 0 })
 })
 
 test('a bracket can be saved without a schedule, keeps predictions closed and can be scheduled manually later', async () => {
@@ -449,13 +432,12 @@ test('a bracket can be saved without a schedule, keeps predictions closed and ca
   for (const draft of drafts) {
     const saved = game(draft.id)
     assert.equal(saved.dataHora, '')
-    assert.equal(saved.limitePalpites, '')
     assert.equal(saved.status, 'encerrado')
     assert.equal(saved.tournamentId, base.tournamentId)
     assert.equal(saved.venue, '')
     assert.equal(canEditPrediction(saved), false)
   }
-  assert.equal(documents.get('games/semi-a').limitePalpites, null)
+  assert.equal('limitePalpites' in documents.get('games/semi-a'), false)
   assert.equal(game('cup-final').sourceGameIdB, 'semi-b')
   await assert.rejects(reopenGame('semi-a'), /Defina a data/)
   await assert.rejects(saveGames(drafts, { checkSchedule: true }), /já cadastrada/)
@@ -470,7 +452,7 @@ test('a bracket can be saved without a schedule, keeps predictions closed and ca
 
 test('unscheduled creation requires a closed tournament and rejects partial or invalid dates without writing a partial batch', async () => {
   const draft = { ...original, id: 'new-game', turno: 'manha', tournamentId: 'cup', status: 'encerrado', dataHora: '', limitePalpites: '' }
-  for (const override of [{ status: 'aberto' }, { tournamentId: '' }, { dataHora: 'bad-date' }, { limitePalpites: '2099-12-01T08:00' }, { status: 'finalizado', placarA: 1, placarB: 0 }]) {
+  for (const override of [{ status: 'aberto' }, { tournamentId: '' }, { dataHora: 'bad-date' }, { status: 'finalizado', placarA: 1, placarB: 0 }]) {
     const before = structuredClone([...documents])
     await assert.rejects(saveGames([{ ...draft, id: 'valid-draft' }, { ...draft, ...override }]))
     assert.deepEqual([...documents], before)
@@ -796,7 +778,7 @@ test('redistributing existing games preserves IDs, predictions, match metadata a
   for (const match of selected.filter((item) => item.stageType === 'group')) {
     const saved = documents.get(`games/${match.id}`)
     for (const field of ['timeA', 'timeB', 'tournamentId', 'groupName', 'stageType', 'status', 'venue', 'vestA', 'vestB']) assert.equal(saved[field], before[`games/${match.id}`][field])
-    assert.equal(new Date(saved.dataHora) - saved.limitePalpites, 300000)
+    assert.deepEqual(saved.limitePalpites, before[`games/${match.id}`].limitePalpites)
     if (plan.changes.some((change) => change.id === match.id)) assert.equal(saved.preparation, null)
   }
 })
@@ -1185,7 +1167,7 @@ test('automatic call settings validate and persist disabling and lead time', asy
   assert.equal(documents.get('broadcastSettings/tv').leadMinutes, 15)
 })
 
-test('reopening is blocked while live and clears the broadcast state after finishing', async () => {
+test('reopening clears the broadcast state after finishing and keeps predictions locked', async () => {
   await startGame('one')
   await assert.rejects(reopenGame('one'), /ao vivo/)
   assert.equal(game().status, 'encerrado')
@@ -1194,7 +1176,10 @@ test('reopening is blocked while live and clears the broadcast state after finis
   assert.equal(getMatchState(game()), MATCH_STATE.SCHEDULED)
   assert.equal(game().placarA, null)
   assert.equal(game().startedAt, null)
-  assert.equal(canEditPrediction(game()), true)
+  assert.equal(game().predictionsLocked, true)
+  assert.equal(canEditPrediction(game()), false)
+  await reopenGame('one')
+  assert.equal(canEditPrediction(game()), false)
 })
 
 test('editing from a stale form cannot reopen predictions or overwrite the final score', async () => {
@@ -1239,14 +1224,14 @@ test('postponing a live match preserves its score and resumes without reopening 
   assert.deepEqual(getMatchScore(game()), [3, 1])
 })
 
-test('cancelled matches can be rescheduled and always recalculate the five-minute prediction window', async () => {
+test('cancelled matches that never started can be rescheduled and reopened for predictions', async () => {
   await assert.rejects(changeMatchCondition({ gameId: 'one', action: 'cancel', reason: ' ' }))
   await changeMatchCondition({ gameId: 'one', action: 'cancel', reason: 'Quadra interditada' })
   assert.equal(getMatchState(game()), MATCH_STATE.CANCELLED)
   assert.equal(canEditPrediction(game()), false)
   await assert.rejects(changeMatchCondition({ gameId: 'one', action: 'reschedule', reason: 'Novo local', dataHora: 'invalid' }))
   await changeMatchCondition({ gameId: 'one', action: 'reschedule', reason: 'Novo local', dataHora: '2099-11-07T10:00', limitePalpites: '2099-11-07T09:30', reopenPredictions: true })
-  assert.equal(game().limitePalpites, '2099-11-07T09:55')
+  assert.equal(game().dataHora, '2099-11-07T10:00')
   assert.equal(getMatchState(game()), MATCH_STATE.SCHEDULED)
   assert.equal(canEditPrediction(game()), true)
   assert.equal(game().placarA, null)

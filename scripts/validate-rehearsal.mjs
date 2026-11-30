@@ -275,11 +275,12 @@ try {
   const predictionMask = Object.keys(predictionFields).map((field) => `updateMask.fieldPaths=${field}`).join('&')
   // Match the application's merge and preserve fields updated by background scoring.
   const sendPrediction = () => fetch(`${predictionUrl}?${predictionMask}`, { method: 'PATCH', headers: { Authorization: `Bearer ${professorToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: predictionFields }) })
-  assert.equal((await sendPrediction()).status, 403, 'Server must deny guesses after the five-minute deadline')
-  cutoffFields.dataHora.timestampValue = new Date(Date.now() + 35 * 60000).toISOString()
-  cutoffFields.limitePalpites.timestampValue = new Date(Date.now() + 30 * 60000).toISOString()
+  assert.equal((await sendPrediction()).status, 200, 'Server accepts guesses within five minutes of the scheduled start')
+  cutoffFields.dataHora.timestampValue = new Date(Date.now() - 30 * 60000).toISOString()
+  delete cutoffFields.limitePalpites
   await localRequest(cutoffUrl, { method: 'PATCH', body: JSON.stringify({ fields: cutoffFields }) })
-  assert.equal((await sendPrediction()).status, 200, 'Participant must be able to submit before the deadline')
+  predictionFields.palpiteA.integerValue = '2'
+  assert.equal((await sendPrediction()).status, 200, 'A participant can edit after the scheduled time until the game starts')
   cutoffFields.esporteNome.stringValue = 'Vôlei'
   cutoffFields.scoringMode.stringValue = 'sets'
   cutoffFields.volleyballBestOf = { integerValue: '5' }
@@ -297,13 +298,15 @@ try {
   predictionFields.palpiteB.integerValue = '0'
   cutoffFields.status.stringValue = 'encerrado'
   cutoffFields.liveStatus.stringValue = 'live'
+  cutoffFields.startedAt = { timestampValue: new Date().toISOString() }
+  cutoffFields.dataHora.timestampValue = new Date(Date.now() + 30 * 60000).toISOString()
   await localRequest(cutoffUrl, { method: 'PATCH', body: JSON.stringify({ fields: cutoffFields }) })
-  assert.equal((await sendPrediction()).status, 403, 'Server must deny guesses after kickoff even with a future deadline')
+  assert.equal((await sendPrediction()).status, 403, 'Server must deny guesses once the game starts, even before the scheduled time')
   const escalation = await fetch(`${base}/users/${professorUser.uid}?updateMask.fieldPaths=role`, { method: 'PATCH', headers: { Authorization: `Bearer ${professorToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { role: { stringValue: 'master' } } }) })
   assert.equal(escalation.status, 403)
   await localRequest(predictionUrl, { method: 'DELETE' })
   await localRequest(cutoffUrl, { method: 'DELETE' })
-  record('Servidor bloqueia palpites após o prazo ou início, aceita antes do prazo e impede promoção indevida a master')
+  record('Servidor aceita palpites após o horário previsto, bloqueia no início oficial e impede promoção indevida a master')
   assert.deepEqual(pageErrors, [])
   await admin.screenshot({ path: `${output}/operacao.png`, fullPage: true })
   await tv.screenshot({ path: `${output}/tv.png`, fullPage: true })

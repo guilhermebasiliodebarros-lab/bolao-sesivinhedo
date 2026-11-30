@@ -4,6 +4,8 @@ import { useAuth } from '../context/useAuth.js'
 import { canEditPrediction, savePrediction, subscribeGames, subscribeUserPredictions } from '../services/bolaoService.js'
 import usePredictionDraft from '../hooks/usePredictionDraft.js'
 import { formatDateTime } from '../utils/format.js'
+import { formatCalendarDay, getCalendarDays } from '../utils/calendarExplorer.js'
+import { schoolDay } from '../utils/tvSchedule.js'
 import { formatSportScore, getSportProfile, scoreLabel, validateSportScores } from '../utils/sportRules.js'
 import { getGameShift } from '../utils/schoolShifts.js'
 import { getSportIcon, getUniqueGameSports } from '../utils/game.js'
@@ -90,6 +92,7 @@ export default function QuickPredictions() {
   const [tab, setTab] = useState('pending')
   const [sport, setSport] = useState('')
   const [shift, setShift] = useState('')
+  const [day, setDay] = useState('')
   const [selected, setSelected] = useState('')
   const [notice, setNotice] = useState('')
   useEffect(() => {
@@ -101,7 +104,9 @@ export default function QuickPredictions() {
     return () => { stopGames(); stopPredictions() }
   }, [user.uid])
   const byGame = useMemo(() => new Map(predictions.map((item) => [item.gameId, item])), [predictions])
-  const scope = games.filter((game) => (!sport || game.sportId === sport || game.esporteNome === sport) && (!shift || getGameShift(game) === shift))
+  const dateOptions = useMemo(() => getCalendarDays(games), [games])
+  const scope = games.filter((game) => (!sport || game.sportId === sport || game.esporteNome === sport)
+    && (!shift || getGameShift(game) === shift) && (!day || schoolDay(game.dataHora) === day))
   const open = scope.filter(canEditPrediction)
   const pending = open.filter((game) => !byGame.has(game.id))
   const sent = scope.filter((game) => byGame.has(game.id))
@@ -119,6 +124,10 @@ export default function QuickPredictions() {
   return <section className="quick-predictions" aria-label="Palpite rápido">
     <div className="quick-intro"><h1>Faça seu palpite</h1><p>Envie ou edite seu palpite até a comissão iniciar a partida.</p></div>
     {notice ? <div className="quick-confirmation" role="status">✓ {notice}</div> : null}
+    {dateOptions.length ? <label className="quick-day-filter">Dia dos jogos<select value={day} onChange={(event) => { setDay(event.target.value); setSelected('') }}>
+      <option value="">Todos os dias</option>
+      {dateOptions.map((date) => <option key={date} value={date}>{formatCalendarDay(date)}</option>)}
+    </select></label> : null}
     <div className="quick-tabs" aria-label="Situação dos palpites"><button type="button" aria-pressed={tab === 'pending'} onClick={() => { setTab('pending'); setSelected('') }}>Faltam <strong>{pending.length}</strong></button><button type="button" aria-pressed={tab === 'sent'} onClick={() => { setTab('sent'); setSelected('') }}>Enviados <strong>{sent.length}</strong></button></div>
     <details className="quick-filters"><summary>{gridLayout ? 'Filtrar jogos' : 'Escolher jogo ou filtrar'}</summary><div><label>Esporte<select value={sport} onChange={(event) => { setSport(event.target.value); setSelected('') }}><option value="">Todos os esportes</option>{getUniqueGameSports(games.filter((game) => !shift || getGameShift(game) === shift)).map((item) => <option key={item.id} value={item.id}>{item.nome}</option>)}</select></label><label>Turno<select value={shift} onChange={(event) => { const nextShift = event.target.value; setShift(nextShift); setSelected(''); if (sport && !games.some((game) => (game.sportId === sport || game.esporteNome === sport) && (!nextShift || getGameShift(game) === nextShift))) setSport('') }}><option value="">Manhã e tarde</option><option value="manha">Manhã</option><option value="tarde">Tarde</option></select></label>{!gridLayout && shown.length > 1 && !loading ? <label className="quick-game-picker">Escolher jogo<select value={current.id} onChange={(event) => setSelected(event.target.value)}>{shown.map((game) => <option key={game.id} value={game.id}>{game.esporteNome} · {game.timeA} × {game.timeB}</option>)}</select></label> : null}</div></details>
     {error ? <p className="quick-form-error" role="alert">{error} A conexão será recuperada automaticamente.</p> : null}

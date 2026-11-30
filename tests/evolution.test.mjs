@@ -35,14 +35,14 @@ test('empty search prioritizes live games and includes only future scheduled gam
   assert.deepEqual(searchGlobalIndex(buildGlobalSearchIndex({ games }), '', 30, now).map((item) => item.id), ['live', 'future'])
 })
 
-test('favorites remain hidden before the cutoff, when rescheduled and for void matches', () => {
+test('favorites stay hidden until the match starts or a result is published', () => {
   const scheduled = { ...game, status: 'aberto', liveStatus: 'scheduled' }
-  assert.equal(canRevealPredictionStats(scheduled, new Date('2026-11-23T14:54:59Z')), false)
-  assert.equal(canRevealPredictionStats(scheduled, new Date('2026-11-23T14:55:00Z')), true)
-  assert.equal(canRevealPredictionStats({ ...scheduled, limitePalpites: new Date('2026-11-23T14:59:00Z') }, new Date('2026-11-23T14:56:00Z')), false)
-  assert.equal(canRevealPredictionStats({ ...scheduled, limitePalpites: new Date('2026-11-23T14:00:00Z') }, new Date('2026-11-23T14:01:00Z')), false)
-  assert.equal(canRevealPredictionStats({ ...scheduled, limitePalpites: null }, new Date('2026-11-23T15:00:00Z')), false)
+  assert.equal(canRevealPredictionStats(scheduled), false)
+  assert.equal(canRevealPredictionStats({ ...scheduled, status: 'encerrado' }), false)
   assert.equal(canRevealPredictionStats({ ...scheduled, startedAt: new Date() }), true)
+  assert.equal(canRevealPredictionStats({ ...scheduled, liveStatus: 'live' }), true)
+  assert.equal(canRevealPredictionStats({ ...scheduled, predictionsLocked: true }), true)
+  assert.equal(canRevealPredictionStats(game), true)
   assert.equal(canRevealPredictionStats({ ...game, matchCondition: 'walkover' }), false)
   assert.equal(canRevealPredictionStats({ ...game, matchCondition: 'postponed' }), false)
 })

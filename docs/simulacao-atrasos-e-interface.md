@@ -25,7 +25,7 @@ Fechar a janela ou usar **Voltar sem alterar** descarta a simulação. Alterar a
 - Horários antigos que contêm segundos são arredondados para o minuto seguinte, preservando o atraso mínimo.
 - O serviço relê os jogos e as equipes, confere os dados da prévia e grava as alterações em uma transação. São aceitas até 450 partidas alteradas por aplicação.
 
-As partidas preservam identidade, equipes, local, duração, resultados e palpites existentes. Os limites são recalculados para cinco minutos antes de cada novo horário; partidas fechadas pela organização continuam fechadas. A preparação é invalidada somente nas partidas alteradas, que precisam ser conferidas antes de iniciar.
+As partidas preservam identidade, equipes, local, duração, resultados, palpites e sua situação de abertura. Os jogos abertos aceitam palpites até a organização iniciar a partida. Confira novamente a preparação dos jogos cujo horário mudou.
 
 Se a agenda mudar durante a simulação, a janela bloqueia a aplicação e oferece **Atualizar prévia**.
 

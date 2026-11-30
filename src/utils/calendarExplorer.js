@@ -12,6 +12,10 @@ export const CALENDAR_STATES = [
   { id: MATCH_STATE.CANCELLED, label: 'Cancelados' },
 ]
 
+export function getCalendarDays(games) {
+  return [...new Set(games.map((game) => schoolDay(game.dataHora)).filter(Boolean))].sort()
+}
+
 export function sortCalendarGames(games) {
   const time = (game) => {
     const value = eventDate(game.dataHora).getTime()

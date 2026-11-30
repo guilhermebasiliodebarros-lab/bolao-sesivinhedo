@@ -75,9 +75,9 @@ A conta compartilhada de consulta usa o nome e login **sesivinhedo** (`sesivinhe
 - `games`: jogos, status e placar final.
 - `predictions`: palpites por usuário e jogo.
 
-Cada jogo tem um `limitePalpites` automático, exatamente **5 minutos antes do início**. Exemplo: jogo às 10h, fechamento às 9h55. A partir das 9h55, participantes não podem criar nem editar palpites, mesmo com a página aberta. O jogo também precisa estar aberto, sem ter começado e sem adiamento/cancelamento/W.O. Jogos sem data não aceitam palpites. Datas locais usam o horário de São Paulo para calcular o instante de fechamento.
+Jogos agendados e abertos aceitam novos palpites e edições **até a comissão iniciar a partida**, inclusive quando o horário previsto já passou. O fechamento manual, o adiamento, o cancelamento e o W.O. também bloqueiam os palpites.
 
-Cadastro, edição de horário, reagendamento, terceiro lugar e reorganização da agenda recalculam o prazo. **Palpites até (automático)** mostra o limite sem edição manual. Ao abrir o painel master, uma sincronização ajusta os limites antigos dos jogos ainda agendados, em transações que leem o horário atual. Ela não altera os horários, os palpites já enviados ou os resultados; erros aparecem com opção de tentar novamente. O envio lê novamente a partida em transação e as regras do Firestore usam `request.time < limitePalpites`, com prazo obrigatório do tipo timestamp. Para ativar essa proteção no servidor publicado, publique também `firestore.rules` e abra o painel master atualizado para sincronizar os prazos existentes; publicar apenas o site não atualiza as regras.
+O início da partida grava o bloqueio junto com o placar ao vivo. A transação de envio e as regras do Firestore conferem o estado atual da partida, inclusive quando o participante está com uma tela antiga. Reabrir um resultado mantém o bloqueio. Publique o Hosting e `firestore.rules` juntos para disponibilizar a mudança.
 
 Status de jogo:
 
@@ -116,7 +116,7 @@ As imagens da interface usam WebP, com o hero reduzido de aproximadamente 1,84 M
 
 ## Favoritos nos palpites
 
-Os cartões de jogos e o palpite rápido oferecem **Favoritos nos palpites**, com votos e percentuais agregados de vitória de cada equipe e empate. A divulgação começa após o prazo dos palpites, ou quando a partida já começou/foi finalizada. Tanto a interface quanto as regras do servidor bloqueiam o documento antes desse momento. Em registros antigos com prazo divergente, vale o mais tarde entre o prazo gravado e cinco minutos antes do jogo. Adiamentos, cancelamentos e W.O. não exibem favoritos.
+Os cartões de jogos e o palpite rápido oferecem **Favoritos nos palpites**, com votos e percentuais agregados de vitória de cada equipe e empate. A interface e as regras do Firestore liberam a leitura quando a partida começa ou tem um resultado publicado. Partidas adiadas, canceladas ou decididas por W.O. têm a divulgação bloqueada.
 
 As funções publicam somente contagens em `games/{gameId}/public/predictionStats`, sem IDs, nomes ou placares individuais dos participantes. Entram apenas palpites válidos de professores aprovados; duplicatas históricas contam uma vez, usando a edição mais recente. Reprovar ou remover a participação de uma conta retira seus votos e pontos. Os percentuais arredondados somam 100%.
 
@@ -159,7 +159,7 @@ O ranking geral e os rankings por modalidade usam pontos, acertos exatos e acert
 
 Professores aprovados encontram **Novidades do evento** no site completo e no palpite rápido. Alterações feitas no cadastro do jogo, agenda visual, reorganização de horários, simulação de atraso, preparação da partida e adiamento/cancelamento/reagendamento geram avisos junto da gravação oficial. Cada aviso mostra o horário/local/situação anterior e atual, no horário de São Paulo; mudanças em lote ficam agrupadas. Apenas alterações reais geram novidades, e os motivos privados da organização permanecem privados.
 
-Os avisos ficam disponíveis ao entrar no site e se atualizam em tempo real enquanto ele está aberto. A central exibe as últimas 50 atualizações. **Marcar todas como lidas** sincroniza a leitura entre dispositivos da mesma conta. Cada professor acessa apenas seu próprio registro de leitura. Partidas com palpite enviado recebem um destaque; os palpites são preservados e os limites continuam sendo recalculados para cinco minutos antes do jogo.
+Os avisos ficam disponíveis ao entrar no site e se atualizam em tempo real enquanto ele está aberto. A central exibe as últimas 50 atualizações. **Marcar todas como lidas** sincroniza a leitura entre dispositivos da mesma conta. Cada professor acessa apenas seu próprio registro de leitura. Partidas com palpite enviado recebem um destaque.
 
 ## Backup e recuperação do campeonato
 
@@ -224,7 +224,7 @@ A preparação é registrada por modalidade em `schoolClassesVersion`, com IDs e
 Na lista de **Jogos**, abra **Situação da partida** para adiar, cancelar, registrar W.O. ou reagendar. Partidas ao vivo também têm este botão na central **Ao vivo / TV**. A alteração tem uma etapa de revisão e exige um motivo público, mostrado no calendário e na TV.
 
 - **Adiar:** tira a partida dos jogos ao vivo e da agenda de próximos jogos, bloqueando os palpites. Preserva o placar parcial para retomada.
-- **Reagendar:** define novo dia/horário e recalcula o prazo dos palpites para 5 minutos antes. Reabrir palpites exige uma escolha explícita e só é permitido se a partida ainda não começou. Ao iniciar novamente uma partida interrompida, o placar parcial e os sets são preservados.
+- **Reagendar** define novo dia e horário. A organização pode escolher reabrir os palpites de uma partida que ainda aguarda o primeiro início. Ao retomar uma partida interrompida, o placar parcial e os sets são preservados.
 - **Cancelar:** identifica a partida como cancelada, sem pontos para a classificação nem para os palpites. Para recuperá-la, use Reagendar.
 - **W.O.:** escolha a vencedora e, opcionalmente, o placar regulamentar conforme o esporte. Sem placar informado, o sistema atribui os pontos de vitória e derrota configurados, sem inventar gols/pontos para o saldo. O W.O. atualiza a classificação do grupo e o avanço de fase; os palpites do bolão ficam anulados. Resultados não podem ser alterados quando uma partida dependente já começou.
 
@@ -308,7 +308,7 @@ A duração prevista serve como aviso visual, sem encerrar o jogo automaticament
 
 Em **Painel master → Programação / PDF**, a **Agenda visual dos jogos** reúne as modalidades do turno selecionado. Escolha o dia, a modalidade e a faixa de horários; a grade pode usar intervalos de 15, 30 ou 60 minutos. Cada coluna representa uma quadra/local, incluindo **Local a definir**. **Adicionar local** cria uma coluna; o nome passa a integrar a agenda salva quando uma partida é agendada nele. Partidas fora da faixa exibida continuam acessíveis numa lista abaixo da grade.
 
-Arraste uma partida sem data ou já agendada até a posição desejada. O movimento abre uma prévia com dia/horário, duração, quadra e área; somente **Salvar na agenda** grava a mudança. **Agendar** e **Editar agenda** oferecem o mesmo fluxo por teclado e no celular. A edição mantém IDs, equipes, vínculos do torneio, palpites e situação aberta/fechada; recalcula o fechamento para 5 minutos antes e invalida a conferência anterior. Jogos iniciados, finalizados, adiados, cancelados ou em exclusão não podem ser movidos.
+Arraste uma partida sem data ou já agendada até a posição desejada. O movimento abre uma prévia com dia, horário, duração, quadra e área. Use **Salvar na agenda** para gravar a mudança. **Agendar** e **Editar agenda** oferecem o mesmo fluxo por teclado e no celular. A edição preserva IDs, equipes, vínculos do torneio, palpites e sua situação de abertura. Confira novamente a preparação da partida depois de alterar a agenda.
 
 Os avisos consideram duração completa, quadra/área e turmas em modalidades diferentes, inclusive jogos ocultos pelos filtros. Também avisam quando uma fase anterior vinculada não tem horário ou ainda estaria em andamento. A organização pode confirmar os conflitos apresentados para salvar mesmo assim. Ao gravar, o serviço relê a agenda e recusa uma partida alterada ou conflitos novos que ainda não foram conferidos. Novas partidas criadas simultaneamente em outra sessão podem exigir nova revisão da grade.
 
@@ -370,14 +370,14 @@ Os perdedores das semifinais são preenchidos automaticamente, incluindo desempa
 
 O gerador salva somente o torneio, os grupos, os confrontos e os vínculos do mata-mata. Datas, horários e prazo de palpites ficam vazios; os jogos aparecem como **Data a definir** e não aceitam palpites. Não são inventados dias, horários ou locais provisórios.
 
-Na lista de partidas, use **Definir data e horário** ou **Mais opções → Editar jogo**. Preencha **Data e horário**; **Palpites até (automático)** mostra o fechamento 5 minutos antes. Salve e use **Mais opções → Reabrir palpites / resultado** para abrir os palpites quando desejar. O sistema impede essa abertura enquanto faltar a agenda. Os demais confrontos continuam sem data até serem editados individualmente.
+Na lista de partidas, use **Definir data e horário** ou **Mais opções → Editar jogo**. Preencha **Data e horário**, salve e use **Mais opções → Reabrir palpites** quando desejar liberar o envio. Faça isso em cada confronto que receber um horário.
 
 Local, área, duração, presença e coletes continuam em **Preparar partida**. Ao preencher a agenda, considere as outras modalidades, a duração e o descanso das turmas. O sorteio não altera jogos existentes; os grupos e vínculos de semifinal, final e terceiro lugar são preservados ao preencher as datas.
 
 
 ## Programação oficial de 2026
 
-Os cronogramas oficiais de 30/11 a 03/12 reúnem 156 partidas, com 120 pela manhã e 36 à tarde. O comando `npm run agenda:oficial` aplica datas, horários, quadras, grupos e mata-mata, com prazo de palpites cinco minutos antes de cada partida. Os comandos e os registros de conferência estão no [guia da programação oficial](docs/programacao-oficial-2026.md).
+Os cronogramas oficiais de 30/11 a 03/12 reúnem 156 partidas, com 120 pela manhã e 36 à tarde. O comando `npm run agenda:oficial` aplica datas, horários, quadras, grupos e mata-mata. Os comandos e os registros de conferência estão no [guia da programação oficial](docs/programacao-oficial-2026.md).
 
 ## Palpite rápido no celular
 
@@ -385,7 +385,9 @@ No celular, o acesso inicial e o login do participante abrem automaticamente o *
 
 Futebol, handebol e basquete oferecem campos com teclado numérico e botões grandes de **+** e **−**. Os campos começam vazios: nenhum placar é enviado por padrão. Vôlei oferece os placares finais válidos em sets para melhor de três ou cinco; xadrez oferece vitória de cada equipe e empate. Após **Enviar palpite**, a confirmação aparece e o próximo jogo é apresentado. **Enviados** permite conferir os palpites e editar os que ainda estiverem dentro do prazo. Partidas encerradas permanecem apenas para consulta.
 
-O modo usa o mesmo login, os mesmos rascunhos e a mesma transação de envio do site completo. A gravação confere a partida atual no servidor e bloqueia o envio cinco minutos antes do início. Sem conexão ou enquanto os dados ainda estiverem sincronizando, é possível preencher um rascunho, mas o botão de envio fica bloqueado. Não há envio automático quando a internet volta. Toques repetidos não criam envios simultâneos.
+O modo usa o mesmo login, os mesmos rascunhos e a mesma transação de envio do site completo. A gravação confere a partida no servidor e bloqueia o envio assim que a comissão inicia o jogo. Sem conexão ou enquanto os dados estiverem sincronizando, o participante pode preencher um rascunho e aguardar a liberação do botão de envio.
+
+Em **Jogos** e no **Palpite rápido**, as partidas aparecem na ordem do horário previsto. Use **Dia dos jogos** para concentrar os palpites em uma data. A tela **Jogos** começa na aba **Abertos** para participantes.
 
 **Site completo** volta à lista normal de Jogos e guarda a preferência por conta neste navegador. Para reabrir, use **Jogos → Palpite rápido**; essa opção também funciona no computador. Para compartilhar o acesso direto, acrescente `?modo=palpite#jogos` ao endereço do site (por exemplo, `/?modo=palpite#jogos`). O link pede login quando necessário e abre o modo rápido depois da autenticação. O acesso master mantém o painel administrativo. Os quatro menus do participante continuam disponíveis no site completo.
 
@@ -397,7 +399,7 @@ RPG e FIFA foram retirados das opções dos dois turnos. Mancala participa somen
 
 Ao preencher um placar em **Painel** ou **Jogos**, o navegador guarda um rascunho por conta e partida. Recarregar a página ou trocar de tela recupera os campos. **Rascunho · ainda não enviado** não é um palpite registrado: é necessário clicar em **Enviar** ou **Atualizar** antes do fechamento. O envio confirmado limpa o rascunho; erros de envio preservam os campos. Fechar a partida ou atingir o prazo remove o rascunho editável. Se as equipes ou o palpite salvo mudarem em outro dispositivo, um rascunho antigo não substitui os dados atuais. Limpar os dados do navegador remove os rascunhos locais; falhas de armazenamento são informadas na tela.
 
-Em **Painel → Lembretes de palpites**, cada participante pode ativar um aviso 5, 10 ou 15 minutos antes do **fechamento dos palpites**. O fechamento continua sendo 5 minutos antes do início do jogo. Os lembretes começam desativados e consideram somente jogos abertos sem palpite enviado. As preferências e os avisos já apresentados ficam separados por conta neste navegador. Um jogo reagendado pode gerar um novo aviso para o novo prazo.
+Em **Painel → Lembretes de palpites**, cada participante pode ativar um aviso 5, 10 ou 15 minutos antes do **horário previsto do jogo**. Os lembretes começam desativados e consideram somente jogos abertos sem palpite enviado. As preferências e os avisos já apresentados ficam separados por conta neste navegador. Um jogo reagendado pode gerar um novo aviso para o novo horário.
 
 Os avisos aparecem na página enquanto o site estiver aberto. **Permitir avisos do navegador** solicita a permissão somente ao clicar; a recusa mantém os avisos internos. Não há envio com o site fechado, por e-mail, WhatsApp ou push em segundo plano. Os lembretes desaparecem após o envio, fechamento ou cancelamento da partida e não são exibidos para master ou visitantes.
 
