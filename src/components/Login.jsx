@@ -39,7 +39,7 @@ export default function Login({ onNavigate, onSuccess }) {
       <div className="auth-card">
         <span className="eyebrow">{SUPPORT_ONLY_MODE ? 'Operação do Interclasse' : consultationLogin ? 'Acesso somente para consulta' : COPY.auth.login.eyebrow}</span>
         <h1>{SUPPORT_ONLY_MODE ? 'Acesso Suporte' : consultationLogin ? 'Consultar o Interclasse' : COPY.auth.login.title}</h1>
-        <p>{SUPPORT_ONLY_MODE ? 'O bolão, os cadastros e as consultas estão temporariamente suspensos. A organização pode entrar com a conta Suporte para operar os jogos e placares.' : consultationLogin ? 'Visualize calendário, chaveamento, simulador, regulamentos e estatísticas do Interclasse.' : COPY.auth.login.description}</p>
+        <p>{SUPPORT_ONLY_MODE ? 'A organização entra com a conta Suporte para operar os jogos e placares. Para acompanhar o Interclasse, abra o link de consulta enviado à sua equipe.' : consultationLogin ? 'Visualize calendário, chaveamento, simulador, regulamentos e estatísticas do Interclasse.' : COPY.auth.login.description}</p>
 
         <form className="form-stack" onSubmit={handleSubmit}>
           <label>

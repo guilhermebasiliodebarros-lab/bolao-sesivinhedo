@@ -1,0 +1,66 @@
+.team-consultation {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+  width: min(1180px, calc(100% - 24px));
+  min-height: 100svh;
+  margin-inline: auto;
+  padding-block: 16px;
+}
+
+.team-consultation > .page-shell { width: 100%; padding-top: clamp(8px, 2vw, 24px); }
+.team-consultation > .form-hint { margin-top: 0; }
+
+.team-consultation-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  padding: 12px 16px;
+  background: var(--surface-strong);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.team-consultation-header img {
+  width: 144px;
+  height: 48px;
+  object-fit: contain;
+  background: #fff;
+  border-radius: 6px;
+}
+
+.team-consultation-header > strong { font-size: clamp(1.05rem, 3vw, 1.35rem); }
+.team-consultation-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.team-consultation-link { display: grid; gap: 6px; }
+
+.team-consultation-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px;
+  background: var(--surface-strong);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.team-consultation-nav a {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding: 6px;
+  border-radius: 6px;
+  text-align: center;
+  text-decoration: none;
+  color: var(--text);
+  font-weight: 700;
+}
+
+.team-consultation-nav a:hover { background: var(--red-soft); }
+.team-consultation-nav a[aria-current='page'] { color: #fff; background: var(--red-dark); }
+.team-consultation .interclass-table tr.is-highlighted { background: var(--red-soft); }
+
+@media (max-width: 600px) {
+  .team-consultation-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .team-consultation-actions { margin-left: 0; }
+}

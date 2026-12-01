@@ -61,15 +61,28 @@
 .sb-match.is-decade-match .sb-incidents-team.is-A { --incident-accent: var(--side-a-accent); }
 .sb-match.is-decade-match .sb-incidents-team.is-B { --incident-accent: var(--side-b-accent); }
 .sb-match.is-decade-match .sb-incidents-team-heading > strong, .sb-match.is-decade-match .sb-incidents-team .sb-incident-ball { color: var(--incident-accent); }
+.scoreboard-screen:not(.is-embedded) .sb-grid {
+  --sb-class-size: max(23px, min(8cqw, 9vh));
+  --sb-live-score-size: min(24cqw, 16vh);
+}
+.scoreboard-screen:not(.is-embedded) .sb-grid[data-count='1'] {
+  --sb-class-size: max(24px, min(9cqw, 10vh));
+  --sb-live-score-size: min(25cqw, 21vh);
+}
+.scoreboard-screen:not(.is-embedded) .sb-grid .sb-match.is-decade-match .sb-team > h3 {
+  font-size: var(--sb-class-size);
+  line-height: 1.05;
+  text-wrap: balance;
+}
 .sb-grid .sb-match.is-decade-match.has-activity .sb-team {
   gap: clamp(4px, .65vh, 8px);
   padding: clamp(8px, 1.35vh, 17px) min(2cqw, 16px);
 }
 .sb-grid .sb-match.is-decade-match.has-activity .sb-score {
-  font-size: min(clamp(54px, 10vh, 112px), 21cqw);
+  font-size: var(--sb-live-score-size, min(clamp(54px, 10vh, 112px), 21cqw));
 }
 .sb-grid[data-count='1'] .sb-match.is-decade-match.has-activity .sb-score {
-  font-size: min(clamp(58px, 12vh, 134px), 21cqw);
+  font-size: var(--sb-live-score-size, min(clamp(58px, 12vh, 134px), 21cqw));
 }
 .sb-grid .sb-match.is-decade-match.has-activity .sb-team > h3 {
   font-size: clamp(20px, 3cqw, 41px);
@@ -109,6 +122,16 @@
   .sb-match.is-decade-match .sb-team-detail { flex-direction: column; gap: 5px; }
 }
 
+@media (min-width: 1000px) {
+  .scoreboard-screen.scoreboard-decades, .scoreboard-screen.local-test-preview.is-full {
+    height: auto;
+    min-height: 100dvh;
+  }
+  .scoreboard-screen:not(.is-embedded) .sb-grid { min-height: min-content; }
+  /* Keep room for the incident headings and at least one row. */
+  .scoreboard-screen:not(.is-embedded) .sb-incidents { min-height: calc(var(--incident-row-height) + 80px); }
+}
+
 @media (min-width: 1000px) and (max-height: 850px) {
   .sb-grid .sb-match.is-decade-match .sb-team { gap: 7px; padding: 13px 10px; }
   .sb-grid .sb-match.is-decade-match .sb-team > h3 { font-size: clamp(26px, 3cqw, 46px); }
@@ -142,6 +165,15 @@
 }
 
 @media (min-width: 1000px) and (max-height: 650px) {
+  .scoreboard-screen:not(.is-embedded) .sb-grid {
+    --sb-class-size: min(8cqw, 6vh);
+    --sb-live-score-size: min(24cqw, 13vh);
+  }
+  .scoreboard-screen:not(.is-embedded) .sb-grid[data-count='1'] {
+    --sb-class-size: min(9cqw, 7.5vh);
+    --sb-live-score-size: min(25cqw, 17vh);
+  }
+  .scoreboard-screen:not(.is-embedded) .sb-match.is-decade-match { padding: 12px; }
   .sb-match.has-activity .sb-era-title > small { display: none; }
   .sb-grid .sb-match.is-decade-match.has-activity .sb-team { padding-block: 7px; }
 }

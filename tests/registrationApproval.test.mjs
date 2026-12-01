@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { APPROVAL_STATUS, isApprovedParticipant, isRegistrationReviewer, registrationApprovalStatus } from '../src/utils/registrationApproval.js'
 import { APP_VIEWS, resolveAppView } from '../src/utils/navigation.js'
+import { TEAM_CONSULTATION_VIEW } from '../src/utils/teamConsultation.js'
 
 test('new, legacy, rejected and malformed profiles cannot enter the bolão or ranking', () => {
   for (const profile of [null, {}, { role: 'user', participaRanking: true }, ...['pending', 'rejected', 'invalid', null].map((approvalStatus) => ({ role: 'user', participaRanking: true, approvalStatus }))]) {
@@ -19,16 +20,16 @@ test('review permissions identify the authenticated email and never grant approv
   for (const user of [null, {}, { email: 'outro@gmail.com', role: 'master' }, { email: 'guilhermebasiliodebarros@gmail.com.outro.com' }, { email: 'aluno@gmail.com', profile: { email: 'guilhermebasiliodebarros@gmail.com' } }]) assert.equal(isRegistrationReviewer(user), false)
 })
 
-test('every direct link, including mobile quick mode and TV, sends pending or rejected accounts to their status', () => {
+test('pending and rejected accounts see their status outside the team consultation entry point', () => {
   for (const requested of [...APP_VIEWS, 'unknown']) {
     for (const participantHome of ['dashboard', 'jogos']) {
-      assert.equal(resolveAppView(requested, { signedIn: true, isMaster: false, isParticipant: false, participantHome }), 'aprovacao')
+      assert.equal(resolveAppView(requested, { signedIn: true, isMaster: false, isParticipant: false, participantHome }), requested === TEAM_CONSULTATION_VIEW ? TEAM_CONSULTATION_VIEW : 'aprovacao')
     }
   }
 })
 
 test('Guilherme can review registrations even when his own participant profile awaits approval, without gaining master access', () => {
-  for (const requested of APP_VIEWS) assert.equal(resolveAppView(requested, { signedIn: true, canReviewRegistrations: true }), 'cadastros')
+  for (const requested of APP_VIEWS) assert.equal(resolveAppView(requested, { signedIn: true, canReviewRegistrations: true }), requested === TEAM_CONSULTATION_VIEW ? TEAM_CONSULTATION_VIEW : 'cadastros')
   assert.equal(resolveAppView('cadastros', { signedIn: true, canReviewRegistrations: true, isMaster: true }), 'cadastros')
   assert.equal(resolveAppView('cadastros', { signedIn: true, canReviewRegistrations: true, isParticipant: true }), 'cadastros')
   assert.equal(resolveAppView('admin', { signedIn: true, canReviewRegistrations: true, isParticipant: true }), 'dashboard')

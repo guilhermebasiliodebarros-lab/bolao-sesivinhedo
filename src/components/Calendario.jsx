@@ -74,18 +74,8 @@ export default function Calendario({ onNavigate, focusTarget }) {
   const { user, isParticipant, isViewer } = useAuth()
   const [games, setGames] = useState([])
   const [predictions, setPredictions] = useState([])
-  const [sportFilter, setSportFilter] = useState(focusTarget?.sportId || ALL_ITEMS_FILTER)
-  const [turno, setTurno] = useState('')
-  const [phaseFilter, setPhaseFilter] = useState(ALL_ITEMS_FILTER)
-  const [searchTerm, setSearchTerm] = useState(focusTarget?.searchText || '')
-  const [focusedGame, setFocusedGame] = useState(focusTarget?.gameId || '')
-  const [dayFilter, setDayFilter] = useState('')
-  const [stateFilter, setStateFilter] = useState('')
-  const [venueFilter, setVenueFilter] = useState('')
-  const [groupMode, setGroupMode] = useState('day')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const now = useScheduleClock(games)
 
   useEffect(() => {
     const unsubscribe = subscribeGames(
@@ -106,6 +96,21 @@ export default function Calendario({ onNavigate, focusTarget }) {
 
     return subscribeUserPredictions(user.uid, setPredictions, setError)
   }, [isParticipant, user])
+
+  return <CalendarContent {...{ games, predictions, user, isParticipant, isViewer, loading, error, onNavigate, focusTarget }} />
+}
+
+export function CalendarContent({ games, predictions = [], user, isParticipant, isViewer, loading, error, onNavigate, focusTarget, consultation = false }) {
+  const [sportFilter, setSportFilter] = useState(focusTarget?.sportId || ALL_ITEMS_FILTER)
+  const [turno, setTurno] = useState('')
+  const [phaseFilter, setPhaseFilter] = useState(ALL_ITEMS_FILTER)
+  const [searchTerm, setSearchTerm] = useState(focusTarget?.searchText || '')
+  const [focusedGame, setFocusedGame] = useState(focusTarget?.gameId || '')
+  const [dayFilter, setDayFilter] = useState('')
+  const [stateFilter, setStateFilter] = useState('')
+  const [venueFilter, setVenueFilter] = useState('')
+  const [groupMode, setGroupMode] = useState('day')
+  const now = useScheduleClock(games)
 
   const phaseOptions = useMemo(() => getUniqueGamePhases(games), [games])
   const dateOptions = useMemo(() => getCalendarDays(games), [games])
@@ -141,12 +146,12 @@ export default function Calendario({ onNavigate, focusTarget }) {
           <h1>Jogos do Interclasse</h1>
           <p>Encontre sua turma, confira a quadra e acompanhe cada resultado. Horários de Brasília.</p>
         </div>
-        <div className="form-actions">
+        {consultation ? null : <div className="form-actions">
           {!isViewer ? <button className="btn btn-outline" type="button" onClick={() => onNavigate('tv')}>Abrir modo TV</button> : null}
           <button className="btn btn-outline" type="button" onClick={() => onNavigate('regulamentos')}>Consultar regulamentos</button>
           <button className="btn btn-outline" type="button" onClick={() => onNavigate('estatisticas')}>Ver estatísticas dos atletas</button>
           {!user ? <button className="btn btn-primary" type="button" onClick={() => onNavigate('login')}>Entrar para palpitar</button> : null}
-        </div>
+        </div>}
       </div>
 
       {error ? <div className="alert alert-error" role="alert">{error}</div> : null}
@@ -197,7 +202,7 @@ export default function Calendario({ onNavigate, focusTarget }) {
         </section>
       ) : null}
 
-      {visibleTournaments.length ? (
+      {!consultation && visibleTournaments.length ? (
         <details className="calendar-tournament-details">
           <summary>Consultar grupos e mata-mata <span>{visibleTournaments.length} torneio(s)</span></summary>
           <p className="calendar-tournament-note">As tabelas consideram todos os jogos oficiais de cada torneio, incluindo os que estão fora dos filtros acima.</p>

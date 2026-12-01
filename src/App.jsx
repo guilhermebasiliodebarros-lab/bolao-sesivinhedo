@@ -23,8 +23,9 @@ import LiveScoresStrip from './components/LiveScoresStrip.jsx'
 import useQuickPredictionMode from './hooks/useQuickPredictionMode.js'
 import useOperatorProcessing from './hooks/useOperatorProcessing.js'
 import { isRehearsal } from './config/rehearsal.js'
-import { SUPPORT_ONLY_MODE, SUPPORT_VIEWS } from './config/eventAccess.js'
+import { isSupportAccount, SUPPORT_ONLY_MODE, SUPPORT_VIEWS } from './config/eventAccess.js'
 import { usesRealtimeDatabase } from './config/database.js'
+import { TEAM_CONSULTATION_VIEW, teamConsultationRoute } from './utils/teamConsultation.js'
 
 const AdminPanel = lazy(() => import('./components/AdminPanel.jsx'))
 const Cadastro = lazy(() => import('./components/Cadastro.jsx'))
@@ -40,6 +41,7 @@ const TVMode = lazy(() => import('./components/TVMode.jsx'))
 const TVScoreboard = lazy(() => import('./components/TVScoreboard.jsx'))
 const Regulations = lazy(() => import('./components/Regulations.jsx'))
 const AthleteStatistics = lazy(() => import('./components/AthleteStatistics.jsx'))
+const TeamConsultation = lazy(() => import('./components/TeamConsultation.jsx'))
 const TournamentExplorer = lazy(() => import('./components/TournamentExplorer.jsx'))
 const QuickPredictions = lazy(() => import('./components/QuickPredictions.jsx'))
 const RegistrationStatus = lazy(() => import('./components/RegistrationStatus.jsx'))
@@ -47,6 +49,7 @@ const RegistrationApprovals = lazy(() => import('./components/RegistrationApprov
 const GlobalSearch = lazy(() => import('./components/GlobalSearch.jsx'))
 
 const viewFromHash = () => {
+  if (teamConsultationRoute(window.location.hash)) return TEAM_CONSULTATION_VIEW
   const requested = window.location.hash.slice(1)
   return APP_VIEWS.includes(requested) ? requested : 'home'
 }
@@ -80,7 +83,7 @@ function AppShell() {
   })
   const { user, profile, isMaster, isViewer, isParticipant, canReviewRegistrations, hasEventAccess, loading, profileLoading, logout } = useAuth()
   const { quick, setQuick } = useQuickPredictionMode(user?.uid)
-  const activeView = SUPPORT_ONLY_MODE && isMaster
+  const activeView = SUPPORT_ONLY_MODE && isMaster && view !== TEAM_CONSULTATION_VIEW
     ? SUPPORT_VIEWS.includes(view) ? view : 'admin'
     : resolveAppView(view, { signedIn: Boolean(user), isMaster, isViewer, isParticipant, canReviewRegistrations, participantHome: quick ? 'jogos' : 'dashboard' })
   useOperatorProcessing(!SUPPORT_ONLY_MODE && isMaster && !loading && !profileLoading && activeView !== REHEARSAL_TV_VIEW, user?.uid)
@@ -186,6 +189,10 @@ function AppShell() {
     return user ? <Home onNavigate={navigate} /> : <AccessHome onNavigate={navigate} />
   }
 
+  if (activeView === TEAM_CONSULTATION_VIEW) return <Suspense fallback={<LoadingState label="Abrindo a consulta…" />}>
+    <TeamConsultation supportUser={isMaster && isSupportAccount(user) ? user : null} authLoading={authLoading} onNavigate={navigate} />
+  </Suspense>
+
   if (authLoading) return <LoadingState label="Carregando sua conta…" variant="form" />
 
   if (SUPPORT_ONLY_MODE && !isMaster) return <div className="app">
@@ -220,7 +227,7 @@ function AppShell() {
       <ConfigNotice />
       <main id="main-content" tabIndex={-1}>
         {updateNotice}
-        {SUPPORT_ONLY_MODE ? <p role="status" className="alert">Acesso exclusivo da conta Suporte. Bolão e consultas suspensos. A apuração dos palpites ficará para depois da reabertura.</p> : null}
+        {SUPPORT_ONLY_MODE ? <p role="status" className="alert">Acesso de operação exclusivo da conta Suporte. A apuração dos palpites ficará para depois da reabertura.</p> : null}
         {usesRealtimeDatabase ? <p role="status" className="alert">Operação no banco alternativo. Cronograma e equipes recuperados. Confira os placares e as partidas já iniciadas hoje antes de continuar.</p> : null}
         {hasEventAccess ? <LiveScoresStrip /> : null}
         {isParticipant ? <ScheduleNotices key={`notices-${user.uid}`} userId={user.uid} onNavigate={navigate} /> : null}

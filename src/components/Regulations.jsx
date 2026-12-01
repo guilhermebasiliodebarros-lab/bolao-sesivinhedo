@@ -84,10 +84,14 @@ export function RegulationsAdmin({ sports, onNavigate }) {
 
 export default function Regulations() {
   const [sports, setSports] = useState([])
-  const [sportId, setSportId] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   useEffect(() => subscribeSports((items) => { setSports(items); setLoading(false) }, (message) => { setError(message); setLoading(false) }), [])
+  return <RegulationsContent sports={sports} loading={loading} error={error} />
+}
+
+export function RegulationsContent({ sports, loading, error }) {
+  const [sportId, setSportId] = useState('')
   const selected = sports.filter((sport) => !sportId || sport.id === sportId)
   return <section className="page-shell regulations-page"><div className="page-heading"><span className="eyebrow">Interclasse SESI Vinhedo</span><h1>Regulamentos por modalidade</h1><p>Consulte os regulamentos cadastrados pela organização.</p></div>{error ? <div className="alert alert-error" role="alert">{error}</div> : null}<label>Consultar modalidade<select value={sportId} onChange={(event) => setSportId(event.target.value)}><option value="">Todas as modalidades</option>{sports.map((sport) => <option key={sport.id} value={sport.id}>{sport.nome}</option>)}</select></label>{!loading && !sportId ? <RegulationPDFButton sports={sports} label="Baixar todos os regulamentos em PDF" /> : null}{loading ? <LoadingState label="Carregando regulamentos…" /> : selected.length ? selected.map((sport) => <SportRegulationView key={sport.id} sport={sport} />) : <EmptyState title="Nenhuma modalidade disponível" description="As modalidades aparecerão aqui quando forem cadastradas." />}</section>
 }

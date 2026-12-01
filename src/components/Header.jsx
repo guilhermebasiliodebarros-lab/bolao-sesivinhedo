@@ -3,7 +3,9 @@ import { createPortal } from 'react-dom'
 import { COPY } from '../content/copy.js'
 import { useAuth } from '../context/useAuth.js'
 import { CONSULTATION_VIEWS, PARTICIPANT_VIEWS } from '../utils/navigation.js'
-import { SUPPORT_ONLY_MODE, SUPPORT_VIEWS } from '../config/eventAccess.js'
+import { isSupportAccount, SUPPORT_ONLY_MODE, SUPPORT_VIEWS } from '../config/eventAccess.js'
+import { usesSupabase } from '../config/database.js'
+import { TEAM_CONSULTATION_VIEW } from '../utils/teamConsultation.js'
 
 export default function Header({ activeView, onNavigate, theme, onToggleTheme, onSearch }) {
   const { user, profile, isMaster, isViewer, isParticipant, canReviewRegistrations, hasEventAccess, logout } = useAuth()
@@ -54,7 +56,11 @@ export default function Header({ activeView, onNavigate, theme, onToggleTheme, o
   ].filter((item) => !SUPPORT_ONLY_MODE || SUPPORT_VIEWS.includes(item.id))
   const participantItems = participantAccount ? PARTICIPANT_VIEWS.map((id) => ({ id, label: COPY.nav[id] })) : []
   const consultationItems = CONSULTATION_VIEWS.map((id) => eventItems.find((item) => item.id === id))
-  const adminItems = [...(isMaster ? [{ id: 'admin', label: 'Painel master' }] : []), ...(canReviewRegistrations ? [{ id: 'cadastros', label: 'Aprovar cadastros' }] : [])]
+  const adminItems = [
+    ...(isMaster ? [{ id: 'admin', label: 'Painel master' }] : []),
+    ...(isMaster && usesSupabase && isSupportAccount(user) ? [{ id: TEAM_CONSULTATION_VIEW, label: 'Link de consulta' }] : []),
+    ...(canReviewRegistrations ? [{ id: 'cadastros', label: 'Aprovar cadastros' }] : []),
+  ]
   const statusItems = user && !hasEventAccess && !canReviewRegistrations ? [{ id: 'aprovacao', label: 'Situação do cadastro' }] : []
   const navItems = !user ? [] : isViewer ? [...consultationItems, ...adminItems] : [
     ...(isMaster ? eventItems : []),

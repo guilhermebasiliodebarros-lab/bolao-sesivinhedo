@@ -20,7 +20,7 @@ function AthleteTable({ table }) {
   </article>
 }
 
-export function AthleteStatisticsPanel({ games, turno: fixedShift = '', focusTarget }) {
+export function AthleteStatisticsPanel({ games, turno: fixedShift = '', focusTarget, realtime = true }) {
   const [sport, setSport] = useState(focusTarget?.sportId || '')
   const [shift, setShift] = useState('')
   const turno = fixedShift || shift
@@ -37,7 +37,7 @@ export function AthleteStatisticsPanel({ games, turno: fixedShift = '', focusTar
   const teams = [...new Map(teamGames.flatMap((game) => ['A', 'B'].filter((side) => game[`time${side}`] && !game[`seedLabel${side}`]).map((side) => [statisticsTeamKey(game, side, teamAliases), { id: statisticsTeamKey(game, side, teamAliases), name: `${game.esporteNome} · ${game[`time${side}`]}` }]))).values()].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
   const tables = useMemo(() => buildAthleteStatistics(games, { sport, turno, tournament, team, finishedOnly, search: search.trim() }), [games, sport, turno, tournament, team, finishedOnly, search])
   const filters = JSON.stringify([sport, turno, tournament, team, finishedOnly, search.trim()])
-  return <section className="athlete-statistics-panel" aria-label="Estatísticas individuais"><div className="section-heading"><div><span className="eyebrow">Atletas do Interclasse</span><h2>Artilharia e pontos por atleta</h2><p>Estatísticas dos gols e pontos registrados com autor. Cada modalidade tem sua própria lista.</p></div><span className="athlete-statistics-sync">Atualização em tempo real</span></div>
+  return <section className="athlete-statistics-panel" aria-label="Estatísticas individuais"><div className="section-heading"><div><span className="eyebrow">Atletas do Interclasse</span><h2>Artilharia e pontos por atleta</h2><p>Estatísticas dos gols e pontos registrados com autor. Cada modalidade tem sua própria lista.</p></div>{realtime ? <span className="athlete-statistics-sync">Atualização em tempo real</span> : null}</div>
     {!fixedShift ? <div className="school-shift-filter"><ShiftSelector value={shift} onChange={(value) => { setShift(value); setTournament(''); setTeam('') }} /></div> : null}
     <div className="athlete-statistics-filters"><label>Modalidade<select value={sport} onChange={(event) => { setSport(event.target.value); setTournament(''); setTeam('') }}><option value="">Todas as modalidades</option>{sports.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label><label>Torneio<select value={tournament} onChange={(event) => { setTournament(event.target.value); setTeam('') }}><option value="">Todos os torneios</option>{tournaments.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label><label>Equipe<select value={team} onChange={(event) => setTeam(event.target.value)}><option value="">Todas as equipes</option>{teams.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label><label>Buscar atleta ou equipe<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Primeiro nome ou equipe" /></label></div>
     <label className="match-checkbox"><input type="checkbox" checked={finishedOnly} onChange={(event) => setFinishedOnly(event.target.checked)} />Considerar somente partidas finalizadas</label>
