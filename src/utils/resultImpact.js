@@ -13,10 +13,10 @@ export function buildResultImpact({ games, users, predictions, teams = [] }, gam
   const current = games.find((game) => game.id === gameId)
   if (!current) throw new Error('A partida não está mais disponível.')
   if (candidate.expectedScoreRevision != null && candidate.expectedScoreRevision !== Number(current.scoreRevision || 0)) throw new Error('O placar mudou. Feche a prévia e confira os valores atuais.')
-  const reopening = candidate.status === 'aberto'
+  const reopening = ['aberto', 'encerrado'].includes(candidate.status)
   if (!reopening && (getMatchCondition(current) !== 'normal' || current.status === 'aberto')) throw new Error('Encerre os palpites e confira a situação da partida antes de publicar o resultado.')
   let next
-  if (reopening) next = { ...current, ...candidate, placarA: null, placarB: null, tieBreak: null, status: 'aberto', liveStatus: 'scheduled', matchCondition: 'normal' }
+  if (reopening) next = { ...current, ...candidate, placarA: null, placarB: null, tieBreak: null, liveStatus: MATCH_STATE.SCHEDULED, matchCondition: 'normal' }
   else {
     const [placarA, placarB] = validateSportScores(current, candidate.placarA, candidate.placarB, { final: true })
     if (current.currentSet?.a || current.currentSet?.b) throw new Error('Encerre o set em andamento antes de finalizar a partida.')

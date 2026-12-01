@@ -24,7 +24,7 @@ export default function MatchScoreForm({ game, teams, user, onSaved, referee = f
   const [message, setMessage] = useState('')
   const update = (field, next) => setDraft((current) => ({ ...(current || value), [field]: next }))
   if (getMatchCondition(game) !== 'normal' || game.status === 'aberto') return <p className="alert">Inicie a partida pela conferência para lançar o placar. Para tratar W.O., adiamento ou cancelamento, use Situação da partida.</p>
-  return <>{live ? <><MatchClockControl game={game} disabled={busy || review} /><QuickScoring game={game} teams={teams} disabled={busy || review} expandedPlayers={referee} /></> : null}<form className="match-score-form" onSubmit={async (event) => {
+  return <>{live ? <><MatchClockControl game={game} disabled={busy || review} allowReset={referee} /><QuickScoring game={game} teams={teams} disabled={busy || review} expandedPlayers={referee} /></> : null}<form className="match-score-form" onSubmit={async (event) => {
     event.preventDefault(); setMessage('')
     if (!live && !review) { setReview(true); return }
     setBusy(true)

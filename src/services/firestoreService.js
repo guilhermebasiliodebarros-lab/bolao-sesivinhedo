@@ -25,7 +25,7 @@ import { getMatchState, getMatchCondition, getMatchOutcome, MATCH_STATE } from '
 import { normalizeMatchReportInput } from '../utils/matchReport.js'
 import { eventDate } from '../utils/tvSchedule.js'
 import { clockRevision, matchClockValue, stoppedMatchClock } from '../utils/matchClock.js'
-import { periodRevision, planPeriodChange } from '../utils/matchPeriods.js'
+import { periodRevision, planClockChange, planPeriodChange } from '../utils/matchPeriods.js'
 import { applyLiveEvent, canCorrectLiveEvent, rebuildLiveEvents, scoringSnapshot, scoreRevision } from '../utils/liveEvents.js'
 import { normalizeRegulation } from '../utils/regulations.js'
 import { buildScheduleRedistribution, scheduleFingerprint, schedulePlanFingerprint } from '../utils/tournamentSchedule.js'
@@ -1522,7 +1522,7 @@ export async function closeGame(gameId) {
   await recalculateScores()
 }
 
-export async function reopenGame(gameId) {
+export async function reopenGame(gameId, { expectedScoreRevision } = {}) {
   const firestore = ensureDb()
   const gameRef = doc(firestore, 'games', gameId)
   const progressionRefs = await loadProgressionRefs(firestore, gameId)
@@ -1531,6 +1531,9 @@ export async function reopenGame(gameId) {
     if (snapshot.exists() && snapshot.data().deletionPending) throw new Error('Esta partida está em exclusão. Aguarde a conclusão.')
     if (!snapshot.exists()) throw new Error('Jogo não encontrado.')
     const game = normalizeGame(snapshot.id, snapshot.data())
+    if (expectedScoreRevision != null && (getMatchState(game) !== MATCH_STATE.FINISHED || expectedScoreRevision !== scoreRevision(game))) {
+      throw new Error('O placar mudou. Confira a atualização antes de reabrir o resultado.')
+    }
     if (!Number.isFinite(eventDate(game.dataHora).getTime())) {
       throw new Error('Defina a data e o horário em Editar jogo antes de abrir os palpites.')
     }
@@ -1667,19 +1670,14 @@ async function startSelectedGames(gameIds, submissions, requirePrepared) {
 }
 
 export async function controlMatchClock({ gameId, action, expectedRevision }) {
-  if (!['pause', 'resume'].includes(action)) throw new Error('Escolha pausar ou retomar o cronômetro.')
   const firestore = ensureDb()
   const ref = doc(firestore, 'games', gameId)
   await runTransaction(firestore, async (transaction) => {
     const snapshot = await transaction.get(ref)
     if (!snapshot.exists()) throw new Error('Jogo não encontrado.')
     const game = normalizeGame(snapshot.id, snapshot.data())
-    if (getMatchState(game) !== MATCH_STATE.LIVE) throw new Error('O cronômetro só pode ser controlado em uma partida ao vivo.')
-    if (action === 'resume' && game.period?.phase === 'interval') throw new Error('A partida está em intervalo. Use Iniciar próximo período para retomar o jogo.')
-    if (expectedRevision !== clockRevision(game)) throw new Error('Outro responsável alterou o cronômetro. Confira a atualização e tente novamente.')
-    const value = matchClockValue(game, new Date())
-    if ((action === 'pause') !== value.running) throw new Error('O estado do cronômetro mudou. Confira a atualização antes de continuar.')
-    transaction.update(ref, { clock: { elapsedMs: value.elapsedMs, runningSince: action === 'resume' ? serverTimestamp() : null, revision: clockRevision(game) + 1 }, updatedAt: serverTimestamp() })
+    const clock = planClockChange(game, { action, expectedRevision })
+    transaction.update(ref, { clock: { ...clock, runningSince: clock.runningSince ? serverTimestamp() : null }, updatedAt: serverTimestamp() })
   })
 }
 

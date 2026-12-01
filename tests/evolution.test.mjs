@@ -68,9 +68,14 @@ test('result correction previews pool points, shared positions, group standings 
 
 test('reopening removes awarded points and dependent slots; incomplete groups do not promise qualification', () => {
   const data = { games: [game, next], users, predictions }
-  const impact = buildResultImpact(data, game.id, { status: 'aberto' })
+  const candidate = { status: 'encerrado', expectedScoreRevision: game.scoreRevision }
+  const impact = buildResultImpact(data, game.id, candidate)
+  assert.equal(impact.reopening, true)
+  assert.equal(impact.blocked, false)
+  assert.equal(impact.afterWinner, 'Sem resultado')
   assert.equal(impact.nextMatches[0].after, 'A definir')
   assert.equal(impact.ranking.find((row) => row.id === 'u').afterPoints, 0)
+  assert.deepEqual(impact, buildResultImpact(data, game.id, { status: 'aberto' }))
   const groupFinal = { ...next, sourceGameIdA: '', seedLabelA: '1o Grupo A', timeA: 'A definir' }
   const pending = { ...game, id: 'pending', status: 'aberto', liveStatus: 'scheduled', timeB: '8º B', placarA: null, placarB: null }
   assert.equal(buildResultImpact({ ...data, games: [game, groupFinal, pending] }, game.id, { placarA: 0, placarB: 1 }).nextMatches.length, 0)

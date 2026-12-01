@@ -212,7 +212,7 @@ function AppShell() {
   </div>
 
   if (activeView === 'placar') {
-    return <>{updateNotice}<Suspense fallback={<LoadingState label="Preparando o placar ao vivo…" variant="screen" count={2} />}><TVScoreboard onNavigate={navigate} /></Suspense></>
+    return <>{updateNotice}<Suspense fallback={<LoadingState label="Preparando o placar ao vivo…" variant="screen" count={2} />}><TVScoreboard onNavigate={navigate} canSendAnnouncements={isMaster} /></Suspense></>
   }
 
   if (activeView === 'tv' || activeView === REHEARSAL_TV_VIEW) {

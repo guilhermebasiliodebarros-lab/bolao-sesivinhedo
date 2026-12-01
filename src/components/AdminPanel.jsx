@@ -1165,12 +1165,15 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
   const handleReopenGame = (game) => {
     const reopeningResult = game.status === GAME_STATUS.FINISHED
     const title = reopeningResult ? 'Reabrir resultado' : 'Reabrir palpites'
+    const expectedScoreRevision = reopeningResult ? game.scoreRevision ?? 0 : undefined
     confirmAdminAction({
       title,
-      description: reopeningResult ? 'Remover o resultado publicado e manter os palpites fechados?' : 'Permitir que os participantes enviem ou editem seus palpites até a partida começar?',
+      description: reopeningResult
+        ? <><strong className="confirm-matchup">{game.timeA} × {game.timeB} · {game.esporteNome}</strong>O placar final será retirado e a partida voltará para <strong>Agendado</strong>.</>
+        : 'Permitir que os participantes enviem ou editem seus palpites até a partida começar?',
       confirmLabel: title,
-      impact: reopeningResult ? { game, candidate: { status: GAME_STATUS.CLOSED, expectedScoreRevision: game.scoreRevision || 0 } } : undefined,
-      action: () => reopenGame(game.id),
+      impact: reopeningResult ? { game, candidate: { status: GAME_STATUS.CLOSED, expectedScoreRevision } } : undefined,
+      action: () => reopenGame(game.id, { expectedScoreRevision }),
       successMessage: reopeningResult ? 'Resultado reaberto.' : 'Palpites reabertos.',
     })
   }

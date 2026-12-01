@@ -1,6 +1,6 @@
 import { normalizeFilterText } from './game.js'
 import { getMatchCondition, getMatchState, MATCH_STATE } from './match.js'
-import { matchClockValue } from './matchClock.js'
+import { clockRevision, matchClockValue } from './matchClock.js'
 import { getSportProfile } from './sportRules.js'
 
 export const PERIOD_FORMATS = { single: 'Tempo único', halves: '2 tempos', quarters: '4 períodos' }
@@ -26,7 +26,24 @@ export function matchPeriod(game, now = new Date()) {
     const a = Number(game.liveScoreA) || 0, b = Number(game.liveScoreB) || 0
     label = Math.max(a, b) >= Math.ceil(profile.volleyballBestOf / 2) ? 'Sets encerrados' : `${a + b + 1}º set`
   }
-  return { supported, format, total, number, interval, label, revision: periodRevision(game), elapsedMs, totalElapsedMs: clock.elapsedMs, durationMs, exceeded: supported ? elapsedMs >= durationMs : clock.exceeded }
+  return { supported, format, total, number, interval, label, revision: periodRevision(game), startedElapsedMs: start, elapsedMs, totalElapsedMs: clock.elapsedMs, durationMs, exceeded: supported ? elapsedMs >= durationMs : clock.exceeded }
+}
+
+export function planClockChange(game, { action, expectedRevision }, now = new Date()) {
+  if (!['pause', 'resume', 'reset'].includes(action)) throw new Error('Escolha pausar, retomar ou zerar o cronômetro.')
+  if (getMatchState(game) !== MATCH_STATE.LIVE) throw new Error('O cronômetro só pode ser controlado em uma partida ao vivo.')
+  if (action !== 'pause' && game.period?.phase === 'interval') throw new Error('A partida está em intervalo. Use Iniciar próximo período para retomar o jogo.')
+  const revision = clockRevision(game)
+  if (expectedRevision !== revision) throw new Error('Outro responsável alterou o cronômetro. Confira a atualização e tente novamente.')
+
+  if (action === 'reset') {
+    const period = matchPeriod(game, now)
+    return { elapsedMs: period.supported ? period.startedElapsedMs : 0, runningSince: null, revision: revision + 1 }
+  }
+
+  const value = matchClockValue(game, now)
+  if ((action === 'pause') !== value.running) throw new Error('O estado do cronômetro mudou. Confira a atualização antes de continuar.')
+  return { elapsedMs: value.elapsedMs, runningSince: action === 'resume' ? now : null, revision: revision + 1 }
 }
 
 export function planPeriodChange(game, { action, format }, now = new Date()) {

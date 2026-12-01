@@ -2457,6 +2457,8 @@ select:focus {
 .match-clock.is-exceeded { border-color: #bd7a00; }
 .match-clock.is-exceeded > span:last-child { color: #996100; }
 .match-clock-control { display: grid; gap: 8px; margin: 10px 0; }
+.match-clock-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; }
+.match-clock-actions .btn { min-height: 44px; padding-inline: 8px; white-space: normal; }
 .match-clock-control > small { color: var(--muted); }
 .quick-scoring { display: grid; gap: 12px; margin: 14px 0; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .quick-scoring-heading { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
@@ -3179,6 +3181,59 @@ select:focus {
   box-shadow:
     0 14px 28px rgba(225, 6, 0, 0.24),
     inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+.confirmation-dialog.has-impact {
+  --confirmation-padding: clamp(14px, 3vw, 24px);
+  width: min(600px, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
+  border-radius: 14px;
+}
+
+.confirmation-dialog.has-impact::backdrop {
+  background: rgb(13 14 16 / 62%);
+  backdrop-filter: blur(4px);
+}
+
+.confirmation-dialog.has-impact .confirm-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: 100%;
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.confirm-modal-body {
+  min-height: 0;
+  padding: var(--confirmation-padding);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.confirm-modal-body h2 { margin: 0 0 8px; line-height: 1.2; }
+.confirm-modal-body .confirm-modal-content p { margin: 0; overflow-wrap: anywhere; }
+.confirm-matchup { display: block; margin-bottom: 4px; color: var(--text); }
+.confirm-modal-body > :is(.result-impact, .impact-loading, .alert) { margin: 16px 0 0; }
+.confirm-modal-body > .impact-loading { padding: 14px; background: var(--gray); border: 1px solid var(--border); border-radius: 8px; }
+
+.confirmation-dialog.has-impact .modal-actions {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 12px var(--confirmation-padding);
+  border-top: 1px solid var(--border);
+  background: var(--surface-strong);
+}
+
+.confirmation-dialog.has-impact .modal-actions .btn { min-height: 44px; white-space: normal; }
+
+@media (max-width: 600px) {
+  .confirmation-dialog.has-impact .modal-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
+  .confirmation-dialog.has-impact .modal-actions .btn { padding-inline: 8px; }
 }
 
 @keyframes modal-mark-pulse {

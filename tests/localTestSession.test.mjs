@@ -63,6 +63,13 @@ test('local clock and period controls preserve accumulated goal minutes and disa
   await score(game().id)
   assert.deepEqual(game().scorerStats[0].minutes, [8])
   assert.equal(game().period.number, 2)
+  await session.api.controlMatchClock({ gameId: game().id, action: 'pause', expectedRevision: 2 })
+  await session.api.controlMatchClock({ gameId: game().id, action: 'reset', expectedRevision: 3 })
+  tick(60000)
+  assert.equal(matchPeriod(game(), new Date('2026-11-13T15:14:10Z')).elapsedMs, 0)
+  assert.deepEqual(game().clock, { elapsedMs: 425000, runningSince: null, revision: 4 })
+  assert.equal(game().liveScoreA, 1)
+  assert.deepEqual(game().scorerStats[0].minutes, [8])
 })
 
 test('two basketball games and volleyball points and sets stay independent in the local preview', async () => {

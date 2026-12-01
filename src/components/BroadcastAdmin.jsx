@@ -1,13 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { saveAnnouncement, setAnnouncementActive, subscribeAnnouncements, subscribeBroadcastSettings, saveBroadcastSettings, subscribeTVAnnouncement } from '../services/bolaoService.js'
 import { formatDateTime, toDate } from '../utils/format.js'
-import { getMatchState, MATCH_STATE } from '../utils/match.js'
 import { buildAutomaticCalls, DEFAULT_BROADCAST_SETTINGS } from '../utils/automaticCalls.js'
-import { matchVenueLabel } from '../utils/matchVenue.js'
-import { eventDate, SCHOOL_TIMEZONE } from '../utils/tvSchedule.js'
 import { activeTVAnnouncement, TV_ANNOUNCEMENT_TYPES } from '../utils/tvAnnouncements.js'
-
-const gameTime = new Intl.DateTimeFormat('pt-BR', { timeZone: SCHOOL_TIMEZONE, hour: '2-digit', minute: '2-digit' })
+import { TVAnnouncementForm } from './TVAnnouncementComposer.jsx'
 
 function AutomaticCallsSettings({ games }) {
   const [settings, setSettings] = useState(DEFAULT_BROADCAST_SETTINGS)
@@ -29,9 +25,7 @@ function AutomaticCallsSettings({ games }) {
 export default function BroadcastAdmin({ games, onDelete, saving: parentSaving }) {
   const [messages, setMessages] = useState([])
   const [broadcast, setBroadcast] = useState(null)
-  const [text, setText] = useState('')
-  const [type, setType] = useState('aviso')
-  const [selectedGame, setSelectedGame] = useState('')
+  const [draft, setDraft] = useState({ gameId: '', type: 'aviso', text: '' })
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState('')
   const [failed, setFailed] = useState(false)
@@ -70,31 +64,15 @@ export default function BroadcastAdmin({ games, onDelete, saving: parentSaving }
     }
   }
 
-  const callableGames = games.filter((game) => !game.seedLabelA && !game.seedLabelB && [MATCH_STATE.SCHEDULED, MATCH_STATE.LIVE].includes(getMatchState(game)))
-  const prepareCall = (id) => {
-    setSelectedGame(id)
-    const game = games.find((item) => item.id === id)
-    if (!game) return
-    const start = eventDate(game.dataHora)
-    const time = getMatchState(game) === MATCH_STATE.SCHEDULED && Number.isFinite(start.getTime()) ? ` às ${gameTime.format(start)}` : ''
-    const venue = matchVenueLabel(game)
-    setType('chamada')
-    setText(`${game.timeA} e ${game.timeB}, preparem-se para a partida de ${game.esporteNome}${time}${venue ? ` em ${venue}` : ''}.`.slice(0, 240))
-  }
-
-  const publish = (event) => {
-    event.preventDefault()
+  const publish = () => {
     void act(async () => {
-      await saveAnnouncement({ text, type })
-      setText('')
-      setSelectedGame('')
+      await saveAnnouncement({ text: draft.text, type: draft.type })
+      setDraft({ ...draft, text: '', gameId: '' })
     }, 'Aviso publicado na TV.')
   }
 
   const reuse = (message) => {
-    setSelectedGame('')
-    setType(message.type)
-    setText(message.text)
+    setDraft({ gameId: '', type: message.type, text: message.text })
     messageInput.current?.focus()
   }
 
@@ -102,26 +80,7 @@ export default function BroadcastAdmin({ games, onDelete, saving: parentSaving }
     <div className="section-heading">
       <div><h2>Avisos e chamadas da TV</h2><p>O aviso ocupa a tela por 30 segundos. Com a sirene ativada na TV, ela toca por 5 segundos.</p></div>
     </div>
-    <form className="broadcast-form" onSubmit={publish}>
-      <div className="form-grid">
-        <label>Preparar chamada de uma partida
-          <select value={selectedGame} disabled={disabled} onChange={(event) => prepareCall(event.target.value)}>
-            <option value="">Selecione para preencher a mensagem</option>
-            {callableGames.map((game) => <option key={game.id} value={game.id}>{game.esporteNome} · {game.timeA} × {game.timeB}{game.venue ? ` · ${game.venue}` : ''}</option>)}
-          </select>
-        </label>
-        <label>Tipo
-          <select value={type} disabled={disabled} onChange={(event) => setType(event.target.value)}>
-            {Object.entries(TV_ANNOUNCEMENT_TYPES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </label>
-      </div>
-      <label>Mensagem para os alunos
-        <textarea ref={messageInput} required maxLength="240" rows="3" value={text} disabled={disabled} onChange={(event) => setText(event.target.value)} placeholder="Turmas 8º A e 8º B, dirijam-se à Quadra 2." />
-      </label>
-      <small>{text.length}/240 caracteres{currentId ? ' · Um novo aviso substitui o que está na tela.' : ''}</small>
-      <button className="btn btn-primary" type="submit" disabled={disabled || !text.trim()}>{saving ? 'Publicando…' : 'Publicar na TV'}</button>
-    </form>
+    <TVAnnouncementForm games={games} draft={draft} onChange={setDraft} onPublish={publish} inputRef={messageInput} disabled={disabled} saving={saving} replacing={Boolean(currentId)} />
     {notice ? <div className={failed ? 'alert alert-error' : 'alert alert-success'} role={failed ? 'alert' : 'status'}>{notice}</div> : null}
     <AutomaticCallsSettings games={games} />
     <div className="broadcast-history">

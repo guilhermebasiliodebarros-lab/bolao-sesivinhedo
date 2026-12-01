@@ -2,7 +2,7 @@ import { attendanceTeamKey, normalizeAttendanceSide } from './attendance.js'
 import { normalizeDisciplineInput, publicCardEvent } from './discipline.js'
 import { applyLiveEvent, canCorrectLiveEvent, rebuildLiveEvents, scoreRevision } from './liveEvents.js'
 import { clockRevision, matchClockValue, stoppedMatchClock } from './matchClock.js'
-import { periodRevision, planPeriodChange } from './matchPeriods.js'
+import { periodRevision, planClockChange, planPeriodChange } from './matchPeriods.js'
 import { getMatchState, MATCH_STATE } from './match.js'
 import { finalSetScores, normalizeSetScores, validateSportScores } from './sportRules.js'
 import { normalizeTieBreak } from './tieBreak.js'
@@ -105,11 +105,9 @@ export function createLocalTestSession({ now = () => new Date() } = {}) {
       publish({ ...game, ...rebuilt.after, scoreRevision: scoreRevision(game) + 1 })
     },
     async controlMatchClock({ gameId, action, expectedRevision }) {
-      const game = liveGame(gameId), value = matchClockValue(game, now())
-      if (expectedRevision !== clockRevision(game)) throw new Error('O relógio mudou. Confira o estado atual.')
-      if (!['pause', 'resume'].includes(action) || (action === 'pause') !== value.running) throw new Error('Confira o estado do cronômetro.')
-      if (action === 'resume' && game.period?.phase === 'interval') throw new Error('Inicie o próximo período para sair do intervalo.')
-      publish({ ...game, clock: { elapsedMs: value.elapsedMs, runningSince: action === 'resume' ? now() : null, revision: clockRevision(game) + 1 } })
+      const game = liveGame(gameId)
+      const clock = planClockChange(game, { action, expectedRevision }, now())
+      publish({ ...game, clock })
     },
     async changeMatchPeriod({ gameId, action, format, expectedRevision, expectedClockRevision }) {
       const game = liveGame(gameId)

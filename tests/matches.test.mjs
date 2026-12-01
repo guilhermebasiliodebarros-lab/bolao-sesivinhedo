@@ -5,6 +5,7 @@ import { calculateRankingData } from '../functions/domain/ranking.js'
 import { getMatchScore, getMatchState, MATCH_STATE } from '../src/utils/match.js'
 import { attendanceTeamKey } from '../src/utils/attendance.js'
 import { isMatchPrepared } from '../src/utils/matchStart.js'
+import { matchPeriod } from '../src/utils/matchPeriods.js'
 import { resolveCompetitionShifts } from '../src/utils/schoolShifts.js'
 import { scheduleFingerprint, buildScheduleRedistribution, schedulePlanFingerprint } from '../src/utils/tournamentSchedule.js'
 
@@ -686,7 +687,7 @@ test('persisted clocks pause, resume, reject stale controls and stop on finaliza
   assert.equal(game().clock, null)
 })
 
-test('period transitions atomically pause and resume, reject concurrent clock edits, and block new goals during intervals', async (context) => {
+test('period transitions and clock reset retain elapsed time from completed periods and reject concurrent edits', async (context) => {
   const { changeMatchPeriod } = await import('../src/services/firestoreService.js')
   context.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-06T12:00:00Z') })
   useCurrentTimestamp = true
@@ -697,6 +698,7 @@ test('period transitions atomically pause and resume, reject concurrent clock ed
   assert.equal(game().period.phase, 'interval')
   await assert.rejects(recordLiveEvent({ gameId: 'one', requestId: 'interval-goal', side: 'A', expectedScoreRevision: 0 }), /intervalo/)
   await assert.rejects(controlMatchClock({ gameId: 'one', action: 'resume', expectedRevision: 2 }), /próximo período/)
+  await assert.rejects(controlMatchClock({ gameId: 'one', action: 'reset', expectedRevision: 2 }), /próximo período/)
   await assert.rejects(changeMatchPeriod({ gameId: 'one', action: 'next', expectedRevision: 0, expectedClockRevision: 1 }), /Outro responsável/)
   context.mock.timers.tick(300000)
   await changeMatchPeriod({ gameId: 'one', action: 'next', expectedRevision: 1, expectedClockRevision: 2 })
@@ -704,6 +706,18 @@ test('period transitions atomically pause and resume, reject concurrent clock ed
   context.mock.timers.tick(65000)
   await recordLiveEvent({ gameId: 'one', requestId: 'period-two-goal', side: 'A', expectedScoreRevision: 0 })
   assert.equal(game().liveEvents[0].elapsedMs, 490000)
+  const beforeReset = game()
+  await assert.rejects(controlMatchClock({ gameId: 'one', action: 'reset', expectedRevision: 2 }), /Outro responsável/)
+  await controlMatchClock({ gameId: 'one', action: 'reset', expectedRevision: 3 })
+  assert.deepEqual(game().clock, { elapsedMs: 425000, runningSince: null, revision: 4 })
+  assert.deepEqual(game().period, beforeReset.period)
+  assert.deepEqual(game().liveEvents, beforeReset.liveEvents)
+  assert.equal(game().liveScoreA, 1)
+  context.mock.timers.tick(60000)
+  assert.equal(matchPeriod(game()).elapsedMs, 0)
+  await controlMatchClock({ gameId: 'one', action: 'resume', expectedRevision: 4 })
+  context.mock.timers.tick(5000)
+  assert.equal(matchPeriod(game()).elapsedMs, 5000)
   await assert.rejects(reopenGame('one'), /Encerre a partida ao vivo/)
   await finalizeGame({ gameId: 'one', placarA: 1, placarB: 0 })
   await reopenGame('one')
@@ -1169,19 +1183,28 @@ test('automatic call settings validate and persist disabling and lead time', asy
   assert.equal(documents.get('broadcastSettings/tv').leadMinutes, 15)
 })
 
-test('reopening clears the broadcast state after finishing and keeps predictions locked', async () => {
+test('reopening a reviewed result after the scheduled time clears the broadcast state and keeps predictions locked', async () => {
+  const dataHora = '2020-11-06T12:00'
+  documents.set('games/one', { ...original, dataHora })
   await startGame('one')
   await assert.rejects(reopenGame('one'), /ao vivo/)
   assert.equal(game().status, 'encerrado')
   await finalizeGame({ gameId: 'one', placarA: 0, placarB: 0 })
-  await reopenGame('one')
+  const expectedScoreRevision = game().scoreRevision
+  await assert.rejects(reopenGame('one', { expectedScoreRevision: expectedScoreRevision - 1 }), /placar mudou/)
+  assert.equal(game().status, 'finalizado')
+  await reopenGame('one', { expectedScoreRevision })
   assert.equal(getMatchState(game()), MATCH_STATE.SCHEDULED)
   assert.equal(game().placarA, null)
   assert.equal(game().startedAt, null)
+  assert.equal(game().clock, null)
+  assert.equal(game().dataHora, dataHora)
   assert.equal(game().predictionsLocked, true)
   assert.equal(canEditPrediction(game()), false)
   await reopenGame('one')
   assert.equal(canEditPrediction(game()), false)
+  await startGame('one')
+  assert.equal(getMatchState(game()), MATCH_STATE.LIVE)
 })
 
 test('editing from a stale form cannot reopen predictions or overwrite the final score', async () => {

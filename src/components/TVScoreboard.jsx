@@ -10,6 +10,7 @@ import useBroadcastScreen from '../hooks/useBroadcastScreen.js'
 import useTVAnnouncement from '../hooks/useTVAnnouncement.js'
 import TVConnectionStatus from './TVConnectionStatus.jsx'
 import TVAnnouncement, { TVSirenButton } from './TVAnnouncement.jsx'
+import TVAnnouncementDialog from './TVAnnouncementComposer.jsx'
 import { transmissionHealth } from '../utils/transmissionHealth.js'
 import ScoreboardMatch, { SportGlyph } from './ScoreboardMatch.jsx'
 import './TVScoreboard.css'
@@ -24,7 +25,7 @@ const emptyMessages = {
   standby: 'A organização pode retomar a transmissão pelo painel.',
 }
 
-export default function TVScoreboard({ onNavigate }) {
+export default function TVScoreboard({ onNavigate, canSendAnnouncements = false }) {
   const [games, setGames] = useState([])
   const [selection, setSelection] = useState(normalizeScoreboardSelection)
   const [broadcastSettings, setBroadcastSettings] = useState(DEFAULT_BROADCAST_SETTINGS)
@@ -39,6 +40,7 @@ export default function TVScoreboard({ onNavigate }) {
   const [lastSelectionSync, setLastSelectionSync] = useState(null)
   const [healthStartedAt] = useState(() => Date.now())
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [announcementOpen, setAnnouncementOpen] = useState(false)
   const [controlsVisible, setControlsVisible] = useState(true)
   const [shareMessage, setShareMessage] = useState('')
   const settingsRef = useRef(null)
@@ -121,7 +123,7 @@ export default function TVScoreboard({ onNavigate }) {
   }
   const goToSite = () => leave('home')
 
-  return <section className={`scoreboard-screen scoreboard-decades${!fullscreen || controlsVisible || settingsOpen ? ' show-controls' : ''}`} aria-label="Placar ao vivo para TV" data-layout={model.games.length}>
+  return <section className={`scoreboard-screen scoreboard-decades${!fullscreen || controlsVisible || settingsOpen || announcementOpen ? ' show-controls' : ''}`} aria-label="Placar ao vivo para TV" data-layout={model.games.length}>
     <header className="sb-header">
       <div className="sb-header-left">
         <button type="button" className="sb-back-button" onClick={goToSite} aria-label="Voltar ao site principal" title="Voltar ao site principal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m14 6-6 6 6 6M8 12h12" /></svg><span>Voltar</span></button>
@@ -139,6 +141,7 @@ export default function TVScoreboard({ onNavigate }) {
       <div className="sb-headline"><span className={`sb-signal${connected ? '' : ' is-disconnected'}`}><i />{connected ? 'TRANSMISSÃO AO VIVO' : !online ? 'SEM CONEXÃO' : health.state === 'stale' ? 'DADOS ATRASADOS' : 'SINCRONIZANDO'}</span><span className="sb-headline-divider" /><h2>{loading ? 'Conectando à quadra…' : title}</h2></div>
       <div className="sb-broadcast-tools">
         <span className="sb-match-count">{!loading && model.games.length ? <><b>{String(model.games.length).padStart(2, '0')}</b> {model.games.length === 1 ? 'JOGO NA TELA' : 'JOGOS NA TELA'}</> : null}</span>
+        {canSendAnnouncements ? <button type="button" className="sb-send-announcement" aria-haspopup="dialog" onClick={() => setAnnouncementOpen(true)}>Enviar aviso</button> : null}
         <TVSirenButton sound={broadcast.sound} />
       </div>
     </div>
@@ -163,6 +166,7 @@ export default function TVScoreboard({ onNavigate }) {
       {shareMessage ? <p role="status" className="sb-share-message">{shareMessage}</p> : null}
       <nav><button type="button" onClick={() => leave('tv')}>Programação rotativa</button><button type="button" onClick={goToSite}>Voltar ao site</button></nav>
     </dialog>
+    {canSendAnnouncements && announcementOpen ? <TVAnnouncementDialog games={games} announcement={broadcast.announcement} online={online} onClose={() => setAnnouncementOpen(false)} /> : null}
     <TVAnnouncement announcement={broadcast.announcement} />
   </section>
 }
