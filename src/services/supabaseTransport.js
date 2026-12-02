@@ -8,7 +8,7 @@ export function createSupabaseTransport({ url, publishableKey, getToken, request
   const visible = () => environment.visible?.() ?? !globalThis.document?.hidden
   const online = () => environment.online?.() ?? globalThis.navigator?.onLine !== false
   const watchers = new Set()
-  let state, revision, timer, pending, generation = 0, refreshAfterPoll = false
+  let state, revision, timer, pending, generation = 0, refreshAfterPoll = false, failures = 0
 
   async function rpc(name, body) {
     const token = await getToken()
@@ -45,15 +45,20 @@ export function createSupabaseTransport({ url, publishableKey, getToken, request
       try {
         const next = await read({ p_since: revision ?? null })
         if (token !== generation || !watchers.size) return
+        failures = 0
         if (revision == null || BigInt(next.etag) >= BigInt(revision)) {
           const changed = revision !== next.etag || state === undefined
-          state = next.incremental ? { ...state, ...next.value } : next.value
-          for (const key of next.deleted || []) delete state[key]
-          revision = next.etag
-          if (changed) watchers.forEach((watcher) => watcher.next(state))
+          if (changed) {
+            state = next.incremental ? { ...state, ...next.value } : next.value
+            for (const key of next.deleted || []) delete state[key]
+            revision = next.etag
+            watchers.forEach((watcher) => watcher.next(state))
+          } else watchers.forEach((watcher) => watcher.confirmed?.())
         }
       } catch (error) {
+        if (token !== generation || !watchers.size) return
         if (error.code === 'resource-exhausted') delay = QUOTA_RETRY_DELAY_MS
+        else delay = Math.min(30000, 2000 * 2 ** Math.min(failures++, 4))
         watchers.forEach((watcher) => watcher.failed?.(error))
       } finally {
         pending = undefined
@@ -66,6 +71,7 @@ export function createSupabaseTransport({ url, publishableKey, getToken, request
 
   return {
     incrementalTransactions: true,
+    refresh,
     async beginTransaction(fresh = false) {
       // The live feed is a complete, server-confirmed snapshot. The commit's
       // revision check still rejects it if another operator has changed anything.
@@ -105,14 +111,14 @@ export function createSupabaseTransport({ url, publishableKey, getToken, request
       if (result.conflict && watchers.size) refresh()
       return result
     },
-    listen(next, failed) {
-      const watcher = { next, failed }
+    listen(next, failed, confirmed) {
+      const watcher = { next, failed, confirmed }
       watchers.add(watcher)
-      if (state !== undefined) next(state)
+      if (state !== undefined) next(state, { fromCache: true })
       if (watchers.size === 1) void poll()
       return () => {
         watchers.delete(watcher)
-        if (!watchers.size) { generation++; cancel(timer); state = undefined; revision = undefined; refreshAfterPoll = false }
+        if (!watchers.size) { generation++; cancel(timer); state = undefined; revision = undefined; refreshAfterPoll = false; failures = 0 }
       }
     },
   }

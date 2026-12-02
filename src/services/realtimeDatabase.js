@@ -144,15 +144,20 @@ export const getCountFromServer = async (target) => {
 }
 
 export function onSnapshot(target, options, next, failed) {
-  if (typeof options === 'function') { failed = next; next = options }
+  if (typeof options === 'function') { failed = next; next = options; options = undefined }
   let previous, delivered = false
   const connection = transport(target.firestore)
-  const deliver = (state) => {
+  const deliver = (state, { fromCache = false } = {}) => {
     const snapshot = snapshotFor(target, state)
     const key = target.type === 'document' ? encodeDocument(snapshot.data()) : snapshot.docs.map((item) => `${item.id}:${encodeDocument(item.data())}`).join('|')
+    if (fromCache) snapshot.metadata = { ...metadata, fromCache: true }
     if (!delivered || key !== previous) { delivered = true; previous = key; next(snapshot) }
+    else if (!fromCache) options?.onServerSync?.()
   }
-  return connection.listen ? connection.listen(deliver, failed) : onValue(ref(connection.native, 'event/documents'), (value) => deliver(value.val()), failed)
+  if (!connection.listen) return onValue(ref(connection.native, 'event/documents'), (value) => deliver(value.val()), failed)
+  const stop = connection.listen(deliver, failed, options?.onServerSync)
+  if (options?.refresh) connection.refresh()
+  return stop
 }
 
 function applyOperations(state, operations, now) {

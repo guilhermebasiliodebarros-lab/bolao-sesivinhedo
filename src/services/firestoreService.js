@@ -366,7 +366,7 @@ export function toFriendlyError(error) {
     'auth/weak-password': 'Use uma senha com pelo menos 6 caracteres.',
     'failed-precondition': 'Crie o índice solicitado pelo Firebase ou ajuste a consulta.',
     'permission-denied': 'Sem permissão para acessar estes dados.',
-    unavailable: 'Sem conexão com o Firebase. Tente novamente em instantes.',
+    unavailable: 'O banco de dados está temporariamente indisponível. Tente novamente em instantes.',
   }
 
   return messages[error.code] || error.message || 'Ocorreu um erro inesperado.'

@@ -164,3 +164,80 @@ test('resuming a basketball clock then scoring persists both changes through the
     delete globalThis.__supabaseTestDatabase
   }
 })
+
+test('Supabase collections use a single feed to recover from timeouts and confirm that unchanged data is current', async (context) => {
+  const { collection } = await import('../src/services/realtimeDatabase.js')
+  const { watchSnapshot, refreshRealtimeSubscriptions } = await import('../src/services/realtime.js')
+  context.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.parse('2026-12-02T12:00:00Z') })
+  const advance = async (milliseconds) => {
+    context.mock.timers.tick(milliseconds)
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+  const database = { app: {} }
+  const sources = ['games', 'sports', 'teams', 'announcements']
+  const documents = Object.fromEntries(sources.map((source) => {
+    const path = `${source}/fixture`
+    return [documentKey(path), { path, value: encodeDocument({ updatedAt: new Date() }) }]
+  }))
+  const calls = [], states = new Map(), data = new Map(), errors = new Map()
+  const originalFetch = globalThis.fetch
+  let timeouts = 1
+  globalThis.fetch = async (url, options) => {
+    assert.equal(new URL(url).hostname, 'test.supabase.co')
+    const body = JSON.parse(options.body)
+    calls.push(body)
+    if (timeouts > 0) {
+      timeouts--
+      return Response.json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 })
+    }
+    return Response.json(body.p_since === null
+      ? { etag: '1', incremental: false, value: documents }
+      : { etag: '1', incremental: true, value: {} })
+  }
+  const stops = sources.map((source) => watchSnapshot(collection(database, source),
+    (snapshot) => data.set(source, [...(data.get(source) || []), snapshot.size]),
+    (error) => errors.set(source, error),
+    (_connected, info) => states.set(source, info),
+  ))
+  try {
+    await advance(0)
+    assert.equal(states.get('games').state, 'reconnecting')
+    assert.equal(data.has('games'), false)
+    await advance(2000)
+    assert.deepEqual(data.get('games'), [1], 'the panel loads when the first timeout clears')
+    for (let poll = 0; poll < 32; poll++) await advance(2000)
+    assert.equal(calls.length, 34, 'each poll serves every collection, including past the old recovery timers')
+    assert.equal(calls[0].p_since, null)
+    assert.equal(calls[1].p_since, null)
+    assert(calls.slice(2).every((body) => body.p_since === '1' && body.p_prefix === null && body.p_keys === null))
+    for (const source of sources) {
+      assert.deepEqual(data.get(source), [1])
+      assert.equal(states.get(source).lastServerAt, Date.now())
+    }
+
+    timeouts = 2
+    await advance(2000)
+    await advance(2000)
+    assert.equal(calls.length, 36)
+    assert.equal(states.get('games').state, 'reconnecting')
+    assert.equal(errors.get('games').code, 'unavailable')
+    await advance(3999)
+    assert.equal(calls.length, 36, 'repeated timeouts increase the delay before retrying')
+    await advance(1)
+    for (const source of sources) {
+      assert.equal(errors.get(source), null)
+      assert.equal(states.get(source).state, 'live')
+      assert.deepEqual(data.get(source), [1])
+    }
+    assert.equal(calls.length, 37)
+
+    refreshRealtimeSubscriptions()
+    assert.equal(states.get('games').state, 'syncing', 'cached data does not confirm the new request')
+    await advance(0)
+    assert.equal(calls.length, 38, 'manual verification still uses a single request')
+    assert.equal(states.get('games').state, 'live')
+  } finally {
+    stops.forEach((stop) => stop())
+    globalThis.fetch = originalFetch
+  }
+})

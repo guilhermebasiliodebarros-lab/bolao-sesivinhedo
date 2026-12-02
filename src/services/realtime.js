@@ -2,6 +2,7 @@ import { getCountFromServer, getDocFromServer, getDocsFromServer, onSnapshot, qu
 import { createRealtimeChannel, mergeChangedSnapshots, recoverCollection } from '../utils/realtimeChannel.js'
 import { createSharedSubscriptions } from '../utils/sharedSubscriptions.js'
 import { updateRealtimeStatus } from './realtimeStatus.js'
+import { usesSupabase } from '../config/database.js'
 
 const databases = new WeakMap()
 const activeChannels = new Set()
@@ -19,8 +20,10 @@ function subscribe(source, onData, onError, onSync) {
         const singleDocument = target.type === 'document'
         const games = target.type === 'collection' && target.path === 'games'
         const channel = createRealtimeChannel({
-          listen: (next, failed) => onSnapshot(target, { includeMetadataChanges: true }, next, failed),
-          read: singleDocument ? () => getDocFromServer(target) : target.type === 'collection' && target.path !== 'announcements'
+          listen: (next, failed, onServerSync, refresh) => onSnapshot(target, usesSupabase ? { onServerSync, refresh } : { includeMetadataChanges: true }, next, failed),
+          managedPolling: usesSupabase,
+          // One revision feed also confirms connections and catches up all collections in Supabase.
+          read: usesSupabase ? undefined : singleDocument ? () => getDocFromServer(target) : target.type === 'collection' && target.path !== 'announcements'
             ? (snapshot) => recoverCollection(snapshot, {
               readAll: () => getDocsFromServer(target),
               readChanged: async (cursor) => mergeChangedSnapshots(await Promise.all((['users', 'predictions'].includes(target.path) ? ['updatedAt', 'scoreUpdatedAt'] : ['updatedAt']).map((field) => getDocsFromServer(query(target, where(field, '>', cursor)))))),

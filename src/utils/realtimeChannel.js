@@ -1,7 +1,7 @@
 import { isQuotaExceeded, QUOTA_RETRY_DELAY_MS } from './firebaseErrors.js'
 
 // One channel can serve several React subscribers, with one listener and one recovery timer.
-export function createRealtimeChannel({ listen, read, interval = 30000, environment = {} }) {
+export function createRealtimeChannel({ listen, read, managedPolling = false, interval = 30000, environment = {} }) {
   const win = environment.window ?? globalThis.window
   const doc = environment.document ?? globalThis.document
   const online = () => (environment.isOnline?.() ?? globalThis.navigator?.onLine) !== false
@@ -14,21 +14,31 @@ export function createRealtimeChannel({ listen, read, interval = 30000, environm
   const quotaPaused = () => quotaRetryAt > Date.now()
   const status = () => ({ lastServerAt, state: !online() ? 'offline' : isQuotaExceeded(lastError) ? 'quota' : lastError ? 'reconnecting' : synced ? 'live' : 'syncing' })
   const broadcastSync = () => subscribers.forEach((subscriber) => subscriber.onSync?.(synced, status()))
+  const confirmServer = () => {
+    synced = online()
+    if (!synced) return
+    lastServerAt = Date.now()
+    failures = 0
+    lastError = null
+    quotaRetryAt = 0
+    subscribers.forEach((subscriber) => {
+      if (!subscriber.failed) return
+      subscriber.failed = false
+      subscriber.onError?.(null)
+    })
+  }
   const deliver = (value) => {
     snapshot = value
     revision += 1
-    synced = online() && !value.metadata?.fromCache && !value.metadata?.hasPendingWrites
-    if (synced) { lastServerAt = Date.now(); failures = 0; lastError = null; quotaRetryAt = 0 }
-    subscribers.forEach((subscriber) => {
-      if (synced && subscriber.failed) { subscriber.failed = false; subscriber.onError?.(null) }
-      subscriber.onData(value)
-    })
+    if (value.metadata?.fromCache || value.metadata?.hasPendingWrites) synced = false
+    else confirmServer()
+    subscribers.forEach((subscriber) => subscriber.onData(value))
     broadcastSync()
   }
   const fail = (error) => {
     synced = false
     lastError = error
-    if (isQuotaExceeded(error)) {
+    if (!managedPolling && isQuotaExceeded(error)) {
       quotaRetryAt = Date.now() + QUOTA_RETRY_DELAY_MS
       ++generation
       stop?.(); stop = undefined
@@ -38,7 +48,7 @@ export function createRealtimeChannel({ listen, read, interval = 30000, environm
     broadcastSync()
     subscribers.forEach((subscriber) => { subscriber.failed = true; subscriber.onError?.(error) })
   }
-  const restart = () => {
+  const restart = (force = false) => {
     cancel(retry)
     stop?.()
     stop = undefined
@@ -49,11 +59,17 @@ export function createRealtimeChannel({ listen, read, interval = 30000, environm
     const failed = (error) => {
       if (token !== generation || !subscribers.size) return
       fail(error)
-      if (isQuotaExceeded(error)) return
+      if (managedPolling || isQuotaExceeded(error)) return
       cancel(retry)
       retry = later(restart, Math.min(30000, 1000 * 2 ** Math.min(failures++, 5)))
     }
-    try { stop = listen((value) => { if (token === generation && subscribers.size) deliver(value) }, failed) } catch (error) { failed(error) }
+    try {
+      stop = listen((value) => { if (token === generation && subscribers.size) deliver(value) }, failed, () => {
+        if (token !== generation || !subscribers.size) return
+        confirmServer()
+        broadcastSync()
+      }, force)
+    } catch (error) { failed(error) }
   }
   const recover = async () => {
     if (!read || reading || !subscribers.size || !online() || !visible() || quotaPaused() || snapshot?.metadata?.hasPendingWrites) return
@@ -71,6 +87,7 @@ export function createRealtimeChannel({ listen, read, interval = 30000, environm
   }
   const resume = () => {
     if (!visible() || !online() || quotaPaused()) return
+    if (managedPolling && stop) return
     const reconnect = !synced
     if (reconnect) restart()
     if (reconnect || !lastServerAt || Date.now() - lastServerAt >= interval) recover()
@@ -78,7 +95,7 @@ export function createRealtimeChannel({ listen, read, interval = 30000, environm
   const refresh = () => {
     if (!visible() || !online()) return
     quotaRetryAt = 0
-    restart()
+    restart(true)
     recover()
   }
   const offline = () => { synced = false; broadcastSync() }
