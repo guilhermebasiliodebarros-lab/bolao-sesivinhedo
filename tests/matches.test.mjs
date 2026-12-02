@@ -539,10 +539,10 @@ test('active suspensions are checked again at preparation and batch start, while
   await saveDisciplinaryRecord('a', value)
   await saveGamePreparation('one', setup())
   const id = await saveDisciplinaryRecord('a', { ...value, type: 'suspension', scope: 'tournament', gameId: 'one' })
-  await assert.rejects(startPreparedGames(['one']), /Suspensões conferidas/)
+  await assert.rejects(startPreparedGames(['one']), /equipe Azul.*atleta suspenso/)
   assert.equal(getMatchState(game()), MATCH_STATE.SCHEDULED)
-  await assert.rejects(saveGamePreparation('one', setup()), /Suspensões conferidas/)
-  await assert.rejects(startGame('one', setup()), /Suspensões conferidas/)
+  await assert.rejects(saveGamePreparation('one', setup()), /equipe Azul.*atleta suspenso/)
+  await assert.rejects(startGame('one', setup()), /equipe Azul.*atleta suspenso/)
   const absent = setup(); absent.sides.A.players.ana = 'absent'
   await saveGamePreparation('one', absent)
   assert.equal(documents.get('games/one/documents/attendance').A.players.find((player) => player.id === 'ana').status, 'absent')
@@ -979,9 +979,9 @@ test('starting rejects missing games, unresolved teams and repeated starts', asy
 
 test('starting requires a venue, confirmed teams and different vest colors', async () => {
   documents.set('games/one', { ...original, venue: '', vestA: '', attendanceSummary: null })
-  await assert.rejects(startGame('one'), /Local definido/)
+  await assert.rejects(startGame('one'), /Informe a quadra ou outro local/)
   documents.set('games/one', { ...original, vestA: 'Azul', vestB: 'Azul' })
-  await assert.rejects(startGame('one'), /Coletes definidos/)
+  await assert.rejects(startGame('one'), /coletes de cores diferentes/)
   assert.equal(game().status, 'aberto')
   assert.equal(documents.has('operations/liveMatches'), false)
 })
@@ -991,7 +991,7 @@ test('preparing a game saves attendance and starts atomically; invalid preparati
   documents.set('teams/a', { sportId: 'football', nome: 'Azul' })
   documents.set('teams/a/players/ana', { nome: 'Ana' })
   const preparation = { expectedTeamKey: attendanceTeamKey(game()), venue: 'Quadra 2', vestA: 'Azul', vestB: 'Amarelo', sides: { A: { status: 'present', players: { ana: 'pending' } }, B: { status: 'present' } } }
-  await assert.rejects(startGame('one', preparation), /Jogadores conferidos/)
+  await assert.rejects(startGame('one', preparation), /Confira a presença dos jogadores da equipe Azul/)
   assert.equal(documents.has('games/one/documents/attendance'), false)
   assert.equal(game().venue, '')
   preparation.sides.A.players.ana = 'present'
@@ -1061,13 +1061,13 @@ test('a conflicting batch starts none of its matches and revised setup requires 
   documents.set('games/two', { ...original, timeA: 'Verde', timeB: 'Preto', attendanceSummary: null })
   await saveGamePreparation('one', preparationFor('one', 'Basquete'))
   await saveGamePreparation('two', preparationFor('two', 'Basquete'))
-  await assert.rejects(startPreparedGames(['one', 'two']), /Nenhuma partida foi iniciada/)
+  await assert.rejects(startPreparedGames(['one', 'two']), /usam a mesma área.*Nenhuma partida foi iniciada/)
   assert.equal(getMatchState(game('one')), MATCH_STATE.SCHEDULED)
   assert.equal(getMatchState(game('two')), MATCH_STATE.SCHEDULED)
   assert.equal(documents.has('operations/liveMatches'), false)
   await saveGame({ ...game('one'), venueArea: 'Vôlei' })
   assert.equal(isMatchPrepared(game('one')), false)
-  await assert.rejects(startPreparedGames(['one']), /conferência desta partida mudou/)
+  await assert.rejects(startPreparedGames(['one']), /salve a conferência da partida novamente|Salve a conferência da partida/)
   await assert.rejects(startPreparedGames([]), /Selecione/)
 })
 
@@ -1156,7 +1156,7 @@ test('attendance records individual names privately and blocks starting until bo
   await saveMatchAttendance({ gameId: 'one', requireAttendance: true, sides: { A: { status: 'present', players: { ana: 'present' } }, B: { status: 'pending', players: { bruno: 'absent' } } }, user: { uid: 'master' } })
   assert(!JSON.stringify(documents.get('games/one')).includes('Ana Júlia'))
   assert.equal(documents.get('games/one/documents/attendance').A.players[0].status, 'present')
-  await assert.rejects(startGame('one'), /equipes presentes/)
+  await assert.rejects(startGame('one'), /Confirme a presença da equipe Branco/)
   await saveMatchAttendance({ gameId: 'one', requireAttendance: true, sides: { A: { status: 'present', players: { ana: 'present' } }, B: { status: 'present', players: { bruno: 'present' } } } })
   const report = await loadMatchReport(game(), [{ id: 'a', sportId: 'football', nome: 'Azul' }, { id: 'b', sportId: 'football', nome: 'Branco' }])
   assert.equal(report.attendance.B.status, 'present')
@@ -1172,7 +1172,7 @@ test('attendance rejects players from the other team and invalidates confirmatio
   await saveMatchAttendance({ gameId: 'one', requireAttendance: true, sides: { A: { status: 'present' }, B: { status: 'present' } } })
   const oldKey = game().attendanceSummary.teamKey
   documents.set('games/one', { ...documents.get('games/one'), timeA: 'Verde' })
-  await assert.rejects(startGame('one'), /equipes presentes/)
+  await assert.rejects(startGame('one'), /Confirme a presença das duas equipes/)
   await assert.rejects(saveMatchAttendance({ gameId: 'one', expectedTeamKey: oldKey, sides: {} }), /equipes desta partida mudaram/)
 })
 

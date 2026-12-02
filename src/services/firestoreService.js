@@ -38,7 +38,7 @@ import { normalizeTieBreak } from '../utils/tieBreak.js'
 import { attendanceTeamKey, currentAttendance, normalizeAttendanceSide } from '../utils/attendance.js'
 import { normalizeBroadcastSettings } from '../utils/automaticCalls.js'
 import { normalizeScoreboardSelection, validScoreboardGameIds } from '../utils/scoreboardSelection.js'
-import { isMatchPrepared, liveStartConflictMessage, matchStartChecklist, preparationKey } from '../utils/matchStart.js'
+import { isMatchPrepared, matchStartChecklist, matchStartMessages, matchStartSummary, preparationKey } from '../utils/matchStart.js'
 import { normalizePlayerInput } from '../utils/player.js'
 import { normalizeDisciplineInput, publicCardEvent } from '../utils/discipline.js'
 import { sourceParticipant, thirdPlaceParticipants, thirdPlaceSemifinals } from '../utils/thirdPlace.js'
@@ -1597,7 +1597,10 @@ async function readPreparedGame(transaction, firestore, gameId, candidates, subm
   const validSummary = game.attendanceSummary?.teamKey === attendanceTeamKey(game) ? game.attendanceSummary : null
   const teams = candidates.docs.map((item) => normalizeTeam(item.id, item.data()))
   game = { ...game, turno: validateGameShift(game, teams) }
-  if (!submitted && ((requirePrepared && !isMatchPrepared(game, teams)) || (game.preparation && game.preparation.key !== preparationKey(game)))) throw new Error('A conferência desta partida mudou. Prepare e salve novamente antes de iniciar.')
+  if (!submitted && ((requirePrepared && !isMatchPrepared(game, teams)) || (game.preparation && game.preparation.key !== preparationKey(game)))) {
+    const { messages } = matchStartSummary(game, { teams })
+    throw new Error(messages.join(' '))
+  }
   if (submitted && submitted.expectedTeamKey !== attendanceTeamKey(game)) throw new Error('As equipes mudaram. Reabra a preparação da partida.')
   const details = normalizeMatchDetails(submitted ? { ...game, venue: submitted.venue, venueArea: submitted.venueArea, vestA: submitted.vestA, vestB: submitted.vestB, durationMinutes: submitted.durationMinutes ?? game.durationMinutes } : game)
   const teamFor = (side) => candidates.docs.find((item) => item.id === game[`teamId${side}`]) || candidates.docs.find((item) => item.data().sportId === game.sportId && item.data().nome === game[`time${side}`])
@@ -1619,8 +1622,8 @@ async function readPreparedGame(transaction, firestore, gameId, candidates, subm
   const attendance = { teamKey: attendanceTeamKey(game), A: normalizeAttendanceSide(sides.A, rosters[0]), B: normalizeAttendanceSide(sides.B, rosters[1]), responsible,
     checkedAt: submitted ? serverTimestamp() : previous?.checkedAt || serverTimestamp(), checkedBy: submitted?.user?.uid || previous?.checkedBy || null }
   game = { ...game, ...details, requireAttendance: true, attendanceSummary: { teamKey: attendance.teamKey, teamA: attendance.A.status, teamB: attendance.B.status, checkedAt: attendance.checkedAt } }
-  const missing = matchStartChecklist(game, { attendance, discipline }).filter((check) => check.id !== 'conflicts' && !check.done)
-  if (missing.length) throw new Error(`Antes de iniciar: ${missing.map((check) => check.label).join('; ')}.`)
+  const missing = matchStartMessages(matchStartChecklist(game, { attendance, discipline }).filter((check) => check.id !== 'conflicts'))
+  if (missing.length) throw new Error(missing.join(' '))
   const preparation = { key: preparationKey(game), playerCountA: rosters[0].length, playerCountB: rosters[1].length, preparedAt: serverTimestamp(), preparedBy: submitted?.user?.uid || game.preparation?.preparedBy || null }
   return { raw, game: { ...game, preparation }, attendance, fields: { ...details, turno: game.turno, requireAttendance: true, attendanceSummary: game.attendanceSummary, preparation, updatedAt: serverTimestamp() } }
 }
@@ -1662,13 +1665,10 @@ async function startSelectedGames(gameIds, submissions, requirePrepared) {
     const active = (await Promise.all(ids.map((id) => transaction.get(doc(firestore, 'games', id))))).filter((item) => item.exists() && getMatchState(item.data()) === MATCH_STATE.LIVE).map((item) => normalizeGame(item.id, item.data()))
     const prepared = []
     for (const id of idsToStart) prepared.push(await readPreparedGame(transaction, firestore, id, candidates, submissions[id], requirePrepared))
-    const allLive = [...active, ...prepared.map(({ game }) => ({ ...game, status: GAME_STATUS.CLOSED, liveStatus: MATCH_STATE.LIVE }))]
+    const selection = prepared.map(({ game }) => game)
     for (const item of prepared) {
-      const blocked = matchStartChecklist(item.game, { games: allLive, attendance: item.attendance }).filter((check) => !check.done)
-      if (blocked.length) {
-        const reasons = blocked.flatMap((check) => check.id === 'conflicts' ? check.conflicts.map(liveStartConflictMessage) : [`${check.label}.`])
-        throw new Error(`${item.game.timeA} × ${item.game.timeB}. ${reasons.join(' ')} Nenhuma partida foi iniciada.`)
-      }
+      const blocked = matchStartMessages(matchStartChecklist(item.game, { games: active, attendance: item.attendance, selection }))
+      if (blocked.length) throw new Error(`${blocked.join(' ')} Nenhuma partida foi iniciada.`)
       item.profile = await matchProfile(transaction, firestore, item.raw, true)
     }
     transaction.set(guardRef, { gameIds: [...active.map((item) => item.id), ...idsToStart], updatedAt: serverTimestamp() })

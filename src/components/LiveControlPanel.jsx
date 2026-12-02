@@ -10,9 +10,9 @@ import { scoreRevision } from '../utils/liveEvents.js'
 import SportScoreInputs from './SportScoreInputs.jsx'
 import MatchDetails from './MatchDetails.jsx'
 import TieBreakInputs from './TieBreakInputs.jsx'
-import { hasConfirmedTeams } from '../utils/attendance.js'
 import PreparedMatches from './PreparedMatches.jsx'
-import { liveStartConflicts } from '../utils/matchStart.js'
+import MatchStartStatus from './MatchStartStatus.jsx'
+import { matchStartSummary } from '../utils/matchStart.js'
 import ScoreboardSelector from './ScoreboardSelector.jsx'
 import ForceFinishGame from './ForceFinishGame.jsx'
 
@@ -27,6 +27,7 @@ export default function LiveControlPanel({ games, conflictGames = games, teams, 
   const live = filtered.filter((game) => getMatchState(game) === MATCH_STATE.LIVE)
   const scheduled = filtered.filter((game) => getMatchState(game) === MATCH_STATE.SCHEDULED)
   const selected = scheduled.find((game) => game.id === selectedGame)
+  const selectedStatus = selected ? matchStartSummary(selected, { games: conflictGames, teams }) : null
   const disabled = busy || saving
 
   const act = async (action, success) => {
@@ -54,7 +55,7 @@ export default function LiveControlPanel({ games, conflictGames = games, teams, 
         <button className="btn btn-primary" type="button" disabled={!selected || disabled} onClick={() => onStart(selected)}>Preparar partida</button>
         <p>Várias partidas podem ficar ao vivo ao mesmo tempo. O início bloqueia os palpites apenas do jogo selecionado.</p>
       </div>
-      {selected ? <div className="selected-match-details"><MatchDetails game={selected} /><div className={hasConfirmedTeams(selected) ? 'alert alert-success' : 'schedule-warning'}>{hasConfirmedTeams(selected) ? 'Presença das duas equipes confirmada.' : 'Confira a presença, os coletes e a área ao preparar a partida.'}</div>{liveStartConflicts(selected, conflictGames).length ? <p className="schedule-warning" role="status">Há uma partida ao vivo nesta área ou com uma destas equipes. Você pode preparar agora e iniciar quando liberar.</p> : null}</div> : null}
+      {selectedStatus ? <div className="selected-match-details"><MatchDetails game={selected} /><MatchStartStatus messages={selectedStatus.messages} /></div> : null}
       {message ? <div className={failed ? 'alert alert-error' : 'alert alert-success'} role={failed ? 'alert' : 'status'}>{message}</div> : null}
       <div className="section-heading"><h3>Partidas acontecendo agora</h3><span>{live.length} ao vivo</span></div>
       {live.length ? <div className="live-control-grid">{live.map((game) => (

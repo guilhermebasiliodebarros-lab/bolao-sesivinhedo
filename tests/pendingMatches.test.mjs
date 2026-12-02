@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { buildPendingMatches } from '../src/utils/pendingMatches.js'
 import { attendanceTeamKey } from '../src/utils/attendance.js'
-import { preparationKey } from '../src/utils/matchStart.js'
+import { matchStartChecklist, matchStartMessages, matchStartSummary, preparationKey } from '../src/utils/matchStart.js'
 
 const now = new Date('2026-11-06T12:00:00Z') // 09:00 in São Paulo
 const fixture = (id, fields = {}) => ({ id, sportId: 'football', esporteNome: 'Futebol', timeA: 'Azul', timeB: 'Branco', dataHora: '2026-11-06T10:00', status: 'aberto', durationMinutes: 30, ...fields })
@@ -52,12 +52,31 @@ test('finished, cancelled and in-progress matches are excluded; postponed and un
 test('ready games with occupied areas cannot be started from the central; distinct areas can', () => {
   const ready = prepared('ready')
   const active = fixture('active', { timeA: 'Verde', timeB: 'Preto', liveStatus: 'live', venue: ready.venue, venueArea: ready.venueArea, startedAt: now })
-  const blocked = buildPendingMatches([ready, active], [], now)[0]
+  const blocked = buildPendingMatches([ready], [], now, [ready, active])[0]
   assert.equal(blocked.category, 'ready')
   assert.equal(blocked.action, 'prepare')
   assert.equal(blocked.conflicts.length, 1)
+  assert.deepEqual(blocked.reasons, ['Área ocupada. Verde × Preto está ao vivo em Quadra principal · Futebol.'])
   const free = buildPendingMatches([ready, { ...active, sportId: 'volley', venueArea: 'Vôlei' }], [], now)[0]
   assert.equal(free.action, 'start')
+})
+
+test('start messages explain the missing venue, specific team presence and matching vest colors', () => {
+  const game = fixture('to-prepare', { vestA: 'Azul', vestB: 'Azul' })
+  game.attendanceSummary = { teamKey: attendanceTeamKey(game), teamA: 'present', teamB: 'pending' }
+  assert.deepEqual(matchStartSummary(game).messages, [
+    'Informe a quadra ou outro local da partida.',
+    'Confirme a presença da equipe Branco.',
+    'Use coletes de cores diferentes para as duas equipes.',
+    'Salve a conferência da partida.',
+  ])
+  const review = { ...game, venue: 'Quadra', vestB: 'Amarelo', attendanceSummary: { ...game.attendanceSummary, teamB: 'present' } }
+  const attendance = { A: { players: [{ id: 'one', status: 'absent' }] }, B: { players: [{ id: 'two', status: 'pending' }] } }
+  assert.deepEqual(matchStartMessages(matchStartChecklist(review, { attendance })), [
+    'Marque pelo menos um jogador presente na equipe Azul.',
+    'Confira a presença dos jogadores da equipe Branco.',
+  ])
+  assert.deepEqual(matchStartSummary(prepared('ready')).messages, [])
 })
 
 test('changed rosters invalidate a saved conference and return it to preparation', () => {

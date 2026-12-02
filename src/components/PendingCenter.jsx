@@ -9,7 +9,7 @@ import EmptyState from './EmptyState.jsx'
 const PAGE_SIZE = 12
 const ACTION_LABELS = { prepare: 'Preparar partida', start: 'Iniciar agora', score: 'Conferir placar', reschedule: 'Reagendar partida' }
 
-export default function PendingCenter({ games, teams, sports, saving, onPrepare, onStart, onManage, onLive }) {
+export default function PendingCenter({ games, conflictGames = games, teams, sports, saving, onPrepare, onStart, onManage, onLive }) {
   const [now, setNow] = useState(() => new Date())
   const [sport, setSport] = useState('')
   const [category, setCategory] = useState('')
@@ -20,7 +20,7 @@ export default function PendingCenter({ games, teams, sports, saving, onPrepare,
     const timer = window.setInterval(() => setNow(new Date()), 30000)
     return () => window.clearInterval(timer)
   }, [])
-  const pending = useMemo(() => buildPendingMatches(games, teams, now), [games, teams, now])
+  const pending = useMemo(() => buildPendingMatches(games, teams, now, conflictGames), [games, teams, now, conflictGames])
   const today = schoolDay(now)
   const tomorrow = nextSchoolDay(today)
   const scoped = pending.filter(({ game }) => matchesSport(game, sport) && gameMatchesSearch({ ...game, rodada: [game.rodada, game.tournamentName].filter(Boolean).join(' ') }, search.trim())

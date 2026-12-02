@@ -57,7 +57,7 @@ import { orderRoundRobinGames } from '../utils/tournamentSchedule.js'
 import MatchDetails from './MatchDetails.jsx'
 import SportRulesFields from './SportRulesFields.jsx'
 import { getSportProfile } from '../utils/sportRules.js'
-import { isMatchPrepared } from '../utils/matchStart.js'
+import { matchStartSummary } from '../utils/matchStart.js'
 import { getMatchState, getMatchCondition, MATCH_STATE } from '../utils/match.js'
 
 const TeamRoster = lazy(() => import('./TeamRoster.jsx'))
@@ -601,6 +601,7 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
   const sportNameById = useMemo(() => new Map(sports.map((sport) => [sport.id, sport.nome])), [sports])
   const shiftTeams = useMemo(() => teams.filter((team) => getTeamShift(team) === selectedShift), [teams, selectedShift])
   const shiftGames = useMemo(() => games.filter((game) => getGameShift(game) === selectedShift), [games, selectedShift])
+  const liveGames = useMemo(() => games.filter((game) => getMatchState(game) === MATCH_STATE.LIVE), [games])
   const selectedSport = useMemo(
     () => sports.find((sport) => sport.id === selectedSportId) || null,
     [selectedSportId, sports],
@@ -1292,7 +1293,7 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
         </div>
       ) : null}
 
-      {activeAdminTab === 'pendencias' ? <PendingCenter games={shiftGames} teams={shiftTeams} sports={sports} saving={saving} onPrepare={(game) => setStartingMatchId(game.id)} onManage={(game, tab) => setManagedMatch({ id: game.id, tab })} onStart={(game) => runAdminAction(() => startPreparedGames([game.id]), 'Partida iniciada. Palpites bloqueados e TV atualizada.')} onLive={() => setActiveAdminTab('ao-vivo')} /> : null}
+      {activeAdminTab === 'pendencias' ? <PendingCenter games={shiftGames} conflictGames={liveGames} teams={shiftTeams} sports={sports} saving={saving} onPrepare={(game) => setStartingMatchId(game.id)} onManage={(game, tab) => setManagedMatch({ id: game.id, tab })} onStart={(game) => runAdminAction(() => startPreparedGames([game.id]), 'Partida iniciada. Palpites bloqueados e TV atualizada.')} onLive={() => setActiveAdminTab('ao-vivo')} /> : null}
       {activeAdminTab === 'programacao' ? <><VisualSchedule key={selectedShift} games={games} teams={teams} sports={sports} turno={selectedShift} /><DailySchedule games={shiftGames} sports={sports} /></> : null}
       {activeAdminTab === 'disciplina' ? <DisciplinePanel teams={shiftTeams} games={shiftGames} user={user} /> : null}
       {activeAdminTab === 'ensaio' ? <RehearsalGuide onLive={() => setActiveAdminTab('ao-vivo')} /> : null}
@@ -1958,6 +1959,9 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
                 const pendingPredictions = getPendingPredictionCount(gamePredictions)
                 const matchState = getMatchState(game)
                 const isLive = matchState === MATCH_STATE.LIVE
+                const startStatus = matchState === MATCH_STATE.SCHEDULED ? matchStartSummary(game, { games: liveGames, teams }) : null
+                const startMessages = startStatus && !game.dataHora ? ['Defina a data e o horário em Jogos.', ...startStatus.messages] : startStatus?.messages
+                const canStart = Boolean(startStatus?.prepared && !startMessages.length)
 
                 return (
                   <article
@@ -1982,11 +1986,12 @@ export default function AdminPanel({ onNavigate, focusTarget }) {
                       <MatchNotice game={game} />
                       <span>{formatDateTime(game.dataHora)}</span>
                       <MatchBadge game={game} />
-                      {isMatchPrepared(game, teams) ? <span className="prepared-badge">Pronta para iniciar</span> : null}
+                      {canStart ? <span className="prepared-badge">Pronta para iniciar</span> : null}
+                      {startMessages?.length ? <details className="match-start-details"><summary>O que falta para iniciar</summary><ul>{startMessages.map((reason) => <li key={reason}>{reason}</li>)}</ul></details> : null}
                       <span className={`status-badge status-${game.status}`}>{STATUS_LABELS[game.status]}</span>
                     </div>
                     <div className="initial-score"><span>{isLive ? 'Ao vivo' : matchState === MATCH_STATE.FINISHED ? 'Resultado' : 'Preparação'}</span><strong>{getMatchCondition(game) === 'walkover' ? 'W.O.' : [MATCH_STATE.LIVE, MATCH_STATE.FINISHED].includes(matchState) ? <MatchScore game={game} /> : matchState === MATCH_STATE.SCHEDULED ? 'A iniciar' : 'A reagendar'}</strong></div>
-                    <AdminGameActions game={game} prepared={isMatchPrepared(game, teams)} onQuickStart={(item) => runAdminAction(() => startPreparedGames([item.id]), 'Partida iniciada ao vivo.')} saving={saving} hasPredictions={gamePredictions.length > 0} onStart={(item) => setStartingMatchId(item.id)} onManage={(item, tab) => setManagedMatch({ id: item.id, tab })} onEdit={editGame} onClosePredictions={(item) => runAdminAction(() => closeGame(item.id), 'Palpites bloqueados.')} onReopen={handleReopenGame} onDelete={(item) => confirmAdminAction({ title: 'Excluir jogo', description: 'Excluir este jogo e seus registros?', confirmLabel: 'Excluir jogo', action: () => deleteGame(item.id), successMessage: 'Jogo excluído com sucesso.' })} />
+                    <AdminGameActions game={game} prepared={canStart} onQuickStart={(item) => runAdminAction(() => startPreparedGames([item.id]), 'Partida iniciada ao vivo.')} saving={saving} hasPredictions={gamePredictions.length > 0} onStart={(item) => setStartingMatchId(item.id)} onManage={(item, tab) => setManagedMatch({ id: item.id, tab })} onEdit={editGame} onClosePredictions={(item) => runAdminAction(() => closeGame(item.id), 'Palpites bloqueados.')} onReopen={handleReopenGame} onDelete={(item) => confirmAdminAction({ title: 'Excluir jogo', description: 'Excluir este jogo e seus registros?', confirmLabel: 'Excluir jogo', action: () => deleteGame(item.id), successMessage: 'Jogo excluído com sucesso.' })} />
                     <div className="prediction-counts">
                       <span>{gamePredictions.length} palpite(s)</span>
                       <strong>{pendingPredictions} pendente(s)</strong>
