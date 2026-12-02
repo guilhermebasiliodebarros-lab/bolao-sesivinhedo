@@ -1005,7 +1005,7 @@ test('preparing a game saves attendance and starts atomically; invalid preparati
 test('active matches reserve their venue and teams until the match is finished', async () => {
   await startGame('one')
   documents.set('games/two', { ...original, timeA: 'Verde', timeB: 'Preto', attendanceSummary: { teamKey: '["football","Verde","Preto"]', teamA: 'present', teamB: 'present' } })
-  await assert.rejects(startGame('two'), /Local e equipes disponíveis/)
+  await assert.rejects(startGame('two'), /Área ocupada.*Azul × Branco.*Quadra 1/)
   documents.set('games/two', { ...documents.get('games/two'), venue: 'Quadra 2' })
   await startGame('two')
   assert.deepEqual(new Set(documents.get('operations/liveMatches').gameIds), new Set(['one', 'two']))

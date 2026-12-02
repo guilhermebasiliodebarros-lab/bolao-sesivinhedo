@@ -2,10 +2,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { documentKey, encodeDocument, decodeDocument } from '../src/utils/realtimeDocuments.js'
+import { attendanceTeamKey } from '../src/utils/attendance.js'
 
 registerHooks({
   resolve(specifier, context, next) {
-    if (specifier === './firebase.js' && context.parentURL?.includes('/services/')) return { url: 'test:supabase-firebase', shortCircuit: true }
+    if (specifier === 'test:supabase-firebase' || (specifier === './firebase.js' && context.parentURL?.includes('/services/'))) return { url: 'test:supabase-firebase', shortCircuit: true }
     if (specifier === '../config/database.js') return { url: 'test:supabase-config', shortCircuit: true }
     if (context.parentURL?.endsWith('/services/realtimeDatabase.js')) {
       if (specifier === 'firebase/auth') return { url: 'test:supabase-auth', shortCircuit: true }
@@ -14,12 +15,13 @@ registerHooks({
   },
   load(url, context, next) {
     if (url === 'test:supabase-auth') return { format: 'module', source: "export const getAuth = () => ({ currentUser: { getIdTokenResult: async () => ({claims:{role:'authenticated'},token:'test-token'}) } })", shortCircuit: true }
-    if (url === 'test:supabase-firebase') return { format: 'module', source: 'export const db = globalThis.__supabaseTestDatabase; export const auth = {currentUser: {uid:"support-test"}}', shortCircuit: true }
+    if (url === 'test:supabase-firebase') return { format: 'module', source: 'export let db; export const setTestDatabase = (value) => { db = value }; export const auth = {currentUser: {uid:"support-test"}}', shortCircuit: true }
     if (url === 'test:supabase-config') return { format: 'module', source: "export const usesSupabase=true; export const usesRealtimeDatabase=false; export const usesDatabaseEmulator=false; export const realtimeDatabaseUrl=''; export const supabaseUrl='https://test.supabase.co'; export const supabasePublishableKey='sb_publishable_test'", shortCircuit: true }
     return next(url, context)
   },
 })
 const { runTransaction, doc, onSnapshot } = await import('../src/services/realtimeDatabase.js')
+const { setTestDatabase } = await import('test:supabase-firebase')
 
 test('two simultaneous Supabase score writes retry conflicts, preserve both events and transfer only touched documents', async () => {
   let revision = 0, conflicts = 0
@@ -125,7 +127,8 @@ test('resuming a basketball clock then scoring persists both changes through the
   }) }]])
   let revision = 0
   const calls = [], originalFetch = globalThis.fetch
-  globalThis.__supabaseTestDatabase = { app: {} }
+  const database = { app: {} }
+  setTestDatabase(database)
   globalThis.fetch = async (url, options) => {
     assert.equal(new URL(url).hostname, 'test.supabase.co', 'clock and score requests must never reach Firebase')
     const body = JSON.parse(options.body)
@@ -140,7 +143,7 @@ test('resuming a basketball clock then scoring persists both changes through the
   const displayed = []
   try {
     const { controlMatchClock, recordLiveEvent } = await import('../src/services/firestoreService.js')
-    stop = onSnapshot(doc(globalThis.__supabaseTestDatabase, 'games', 'basketball'), (snapshot) => displayed.push(snapshot.data()))
+    stop = onSnapshot(doc(database, 'games', 'basketball'), (snapshot) => displayed.push(snapshot.data()))
     await new Promise((resolve) => setImmediate(resolve))
     const initialCalls = calls.length
     await controlMatchClock({ gameId: 'basketball', action: 'resume', expectedRevision: 3 })
@@ -161,7 +164,7 @@ test('resuming a basketball clock then scoring persists both changes through the
   } finally {
     stop?.()
     globalThis.fetch = originalFetch
-    delete globalThis.__supabaseTestDatabase
+    setTestDatabase(undefined)
   }
 })
 
@@ -239,5 +242,54 @@ test('Supabase collections use a single feed to recover from timeouts and confir
   } finally {
     stops.forEach((stop) => stop())
     globalThis.fetch = originalFetch
+  }
+})
+
+test('a prepared volleyball start uses the confirmed snapshot for checks and needs just one write when the area is free', async () => {
+  const { saveGamePreparation, startPreparedGames } = await import('../src/services/firestoreService.js')
+  const sportId = 'volleyball'
+  const next = { sportId, esporteNome: 'Vôlei', timeA: '1º A', timeB: '2º B', teamIdA: 'team-a', teamIdB: 'team-b', status: 'encerrado', turno: 'manha',
+    dataHora: '2026-12-02T10:20', venue: 'Quadra', venueArea: 'Meia Quadra B', vestA: 'Amarelo', vestB: 'Azul' }
+  const active = { ...next, timeA: '3º A', timeB: '9º A', teamIdA: 'older-a', teamIdB: 'older-b', liveStatus: 'live' }
+  const documents = new Map()
+  const insert = (path, value) => documents.set(documentKey(path), { path, value: encodeDocument(value) })
+  insert('games/next', next)
+  insert('games/active', active)
+  insert('sports/volleyball', { nome: 'Vôlei', scoringMode: 'sets' })
+  for (const [side, name] of [['a', next.timeA], ['b', next.timeB]]) {
+    insert(`teams/team-${side}`, { nome: name, sportId, turno: 'manha', playerCount: 1 })
+    insert(`teams/team-${side}/players/player-${side}`, { nome: `Jogador fictício ${side}` })
+  }
+  let revision = 0
+  const calls = [], originalFetch = globalThis.fetch
+  const database = { app: {} }
+  setTestDatabase(database)
+  globalThis.fetch = async (url, options) => {
+    assert.equal(new URL(url).hostname, 'test.supabase.co')
+    const body = JSON.parse(options.body)
+    calls.push(body)
+    if (String(url).endsWith('/interclasse_read_documents')) return Response.json({ etag: String(revision), value: Object.fromEntries(documents) })
+    assert.equal(body.p_expected, String(revision))
+    body.p_changes.forEach(({ key, path, value }) => documents.set(key, { path, value }))
+    return Response.json({ etag: String(++revision) })
+  }
+  const preparation = { expectedTeamKey: attendanceTeamKey(next), venue: next.venue, venueArea: next.venueArea, vestA: next.vestA, vestB: next.vestB,
+    sides: { A: { status: 'present', players: { 'player-a': 'present' } }, B: { status: 'present', players: { 'player-b': 'present' } } } }
+  const stop = onSnapshot(doc(database, 'games', 'next'), () => {})
+  try {
+    await new Promise((resolve) => setImmediate(resolve))
+    await saveGamePreparation('next', preparation)
+    assert.equal(calls.length, 2, 'preparing uses the complete feed and one write')
+    await assert.rejects(startPreparedGames(['next']), /3º A × 9º A.*Meia Quadra B/)
+    assert.equal(calls.length, 2, 'an occupied area is detected on the confirmed snapshot')
+    await saveGamePreparation('next', { ...preparation, venueArea: 'Meia Quadra A' })
+    await startPreparedGames(['next'])
+    assert.equal(calls.length, 4)
+    assert.equal(decodeDocument(documents.get(documentKey('games/next')).value).liveStatus, 'live')
+    assert.deepEqual(decodeDocument(documents.get(documentKey('games/active')).value), active)
+  } finally {
+    stop()
+    globalThis.fetch = originalFetch
+    setTestDatabase(undefined)
   }
 })

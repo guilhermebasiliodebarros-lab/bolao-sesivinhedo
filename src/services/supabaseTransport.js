@@ -8,16 +8,15 @@ export function createSupabaseTransport({ url, publishableKey, getToken, request
   const visible = () => environment.visible?.() ?? !globalThis.document?.hidden
   const online = () => environment.online?.() ?? globalThis.navigator?.onLine !== false
   const watchers = new Set()
+  const pendingReads = new Map()
   let state, revision, timer, pending, generation = 0, refreshAfterPoll = false, failures = 0
 
-  async function rpc(name, body) {
-    const token = await getToken()
-    if (!token) throw failure('permission-denied', 'Entre com a conta Suporte para acessar os jogos.')
+  async function sendRpc(name, token, body) {
     let response
     try {
       response = await request(new URL(`/rest/v1/rpc/${name}`, url), {
         method: 'POST', headers: { apikey: publishableKey, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body), signal: AbortSignal.timeout(20000), cache: 'no-store',
+        body, signal: AbortSignal.timeout(20000), cache: 'no-store',
       })
     } catch { throw failure('unavailable', 'Não foi possível confirmar a operação no servidor. Confira a conexão e o placar antes de tentar novamente.') }
     if (!response.ok) {
@@ -25,6 +24,17 @@ export function createSupabaseTransport({ url, publishableKey, getToken, request
       throw failure(code, code === 'permission-denied' ? 'Acesso ao banco permitido somente à conta Suporte. Saia e entre novamente para atualizar o login.' : 'O Supabase não concluiu a operação. Confira o placar e tente novamente.')
     }
     return response.json()
+  }
+
+  async function rpc(name, parameters) {
+    const token = await getToken()
+    if (!token) throw failure('permission-denied', 'Entre com a conta Suporte para acessar os jogos.')
+    const body = JSON.stringify(parameters)
+    if (name !== 'interclasse_read_documents') return sendRpc(name, token, body)
+
+    const key = `${token}\n${body}`
+    if (!pendingReads.has(key)) pendingReads.set(key, sendRpc(name, token, body).finally(() => pendingReads.delete(key)))
+    return pendingReads.get(key)
   }
 
   const read = (parameters = {}) => rpc('interclasse_read_documents', { p_keys: null, p_prefix: null, p_since: null, p_expected: null, ...parameters })
@@ -49,7 +59,7 @@ export function createSupabaseTransport({ url, publishableKey, getToken, request
         if (revision == null || BigInt(next.etag) >= BigInt(revision)) {
           const changed = revision !== next.etag || state === undefined
           if (changed) {
-            state = next.incremental ? { ...state, ...next.value } : next.value
+            state = next.incremental ? { ...state, ...next.value } : { ...next.value }
             for (const key of next.deleted || []) delete state[key]
             revision = next.etag
             watchers.forEach((watcher) => watcher.next(state))

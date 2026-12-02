@@ -33,6 +33,31 @@ test('missing authentication never sends a Supabase network request', async () =
   assert.equal(calls, 0)
 })
 
+test('concurrent identical reads share an RPC only while pending and within the same login', async () => {
+  const requests = []
+  let token = 'first-token'
+  const connection = createSupabaseTransport({ url: 'https://test.supabase.co', publishableKey: 'sb_publishable_test', getToken: async () => token,
+    request: async (_url, { headers }) => new Promise((resolve) => requests.push({ resolve, authorization: headers.Authorization })),
+  })
+  const first = connection.request('/match'), duplicate = connection.request('/match')
+  await flush()
+  assert.equal(requests.length, 1)
+  token = 'second-token'
+  const otherSession = connection.request('/match')
+  await flush()
+  assert.deepEqual(requests.map((call) => call.authorization), ['Bearer first-token', 'Bearer second-token'])
+  requests[0].resolve(Response.json({ etag: '1', value: { match: entry(1) } }))
+  requests[1].resolve(Response.json({ etag: '2', value: { match: entry(2) } }))
+  assert.deepEqual(await Promise.all([first, duplicate, otherSession]), [
+    { etag: '1', value: entry(1) }, { etag: '1', value: entry(1) }, { etag: '2', value: entry(2) },
+  ])
+  const fresh = connection.request('/match')
+  await flush()
+  assert.equal(requests.length, 3)
+  requests[2].resolve(Response.json({ etag: '3', value: { match: entry(3) } }))
+  assert.equal((await fresh).etag, '3')
+})
+
 function liveTransport(request) {
   const timers = new Map()
   let nextTimer = 0

@@ -201,6 +201,7 @@ export async function runTransaction(database, action) {
     }
     const transaction = {
       get: async (target) => { const key = documentKey(target.path); await load([key]); return documentSnapshot(target, state[key]) },
+      getFromSnapshot: (target) => complete ? snapshotFor(target, state) : null,
       set: (target, data, options) => { operations.push({ type: 'set', target, data, options }); return transaction },
       update: (target, data) => { operations.push({ type: 'update', target, data }); return transaction },
       delete: (target) => { operations.push({ type: 'delete', target }); return transaction },

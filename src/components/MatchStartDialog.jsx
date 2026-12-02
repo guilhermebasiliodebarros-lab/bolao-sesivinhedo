@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { loadMatchReport, saveGamePreparation, startGame, subscribeTeamDiscipline } from '../services/bolaoService.js'
 import { disciplineForGame, DISCIPLINE_TYPES, suspendedPlayers } from '../utils/discipline.js'
 import { attendanceTeamKey, ATTENDANCE_LABELS } from '../utils/attendance.js'
-import { matchStartChecklist, usesMatchVests } from '../utils/matchStart.js'
+import { liveStartConflictMessage, matchStartChecklist, usesMatchVests } from '../utils/matchStart.js'
 import { VEST_COLORS } from '../utils/sportRules.js'
 import { formatDateTime } from '../utils/format.js'
 import useModalDialog from '../hooks/useModalDialog.js'
@@ -67,7 +67,7 @@ export default function MatchStartDialog({ game, games, teams, user, onClose, on
     <p className="preparation-explanation">Confira e salve antes do jogo. A partida só entra ao vivo quando você clicar em Iniciar agora, individualmente ou junto com outras partidas preparadas.</p>
     <form onSubmit={(event) => { event.preventDefault(); commit(false) }}>
       <div className="start-checklist" aria-label="Conferência para iniciar"><strong>{checks.length - missing.length} de {checks.length} verificações prontas</strong><ul>{checks.map((check) => <li key={check.id} className={check.done ? 'is-ready' : 'is-missing'}><span aria-hidden="true">{check.done ? '✓' : '○'}</span>{check.label}</li>)}</ul></div>
-      {checks.find((check) => check.id === 'conflicts')?.conflicts?.map(({ game: other, reasons }) => <div className="schedule-warning" key={other.id}>{reasons.join(' · ')}: {other.timeA} × {other.timeB}{other.venue ? ` em ${other.venue}` : ''}. Você pode salvar a conferência agora e iniciar após liberar a área.</div>)}
+      {checks.find((check) => check.id === 'conflicts')?.conflicts.map((conflict) => <div className="schedule-warning" key={conflict.game.id}>{liveStartConflictMessage(conflict)}</div>)}
       {loading ? <p role="status">Carregando a presença e os jogadores…</p> : null}
       {['A', 'B'].some((side) => disciplineForGame(discipline[side], game).length) ? <aside className="schedule-warning" aria-label="Ocorrências disciplinares da partida"><strong>Conferência disciplinar</strong>{['A', 'B'].flatMap((side) => disciplineForGame(discipline[side], game).map((record) => <p key={`${side}-${record.id}`}>{game[`time${side}`]} · {record.playerName}: {DISCIPLINE_TYPES[record.type]} · {record.reason}</p>))}<small>Suspensões ativas impedem a escalação como presente. Marque o atleta como ausente ou regularize a decisão na Central disciplinar.</small></aside> : null}
       <fieldset disabled={loading || loadFailed || busy}><legend>1. Equipes e jogadores</legend>

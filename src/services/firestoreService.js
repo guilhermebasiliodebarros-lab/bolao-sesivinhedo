@@ -38,7 +38,7 @@ import { normalizeTieBreak } from '../utils/tieBreak.js'
 import { attendanceTeamKey, currentAttendance, normalizeAttendanceSide } from '../utils/attendance.js'
 import { normalizeBroadcastSettings } from '../utils/automaticCalls.js'
 import { normalizeScoreboardSelection, validScoreboardGameIds } from '../utils/scoreboardSelection.js'
-import { isMatchPrepared, matchStartChecklist, preparationKey } from '../utils/matchStart.js'
+import { isMatchPrepared, liveStartConflictMessage, matchStartChecklist, preparationKey } from '../utils/matchStart.js'
 import { normalizePlayerInput } from '../utils/player.js'
 import { normalizeDisciplineInput, publicCardEvent } from '../utils/discipline.js'
 import { sourceParticipant, thirdPlaceParticipants, thirdPlaceSemifinals } from '../utils/thirdPlace.js'
@@ -1583,6 +1583,8 @@ export async function reopenGame(gameId, { expectedScoreRevision } = {}) {
   await recalculateScores()
 }
 
+const readMatchCollection = (transaction, target) => transaction.getFromSnapshot?.(target) ?? getDocs(target)
+
 async function readPreparedGame(transaction, firestore, gameId, candidates, submitted = null, requirePrepared = false) {
   const snapshot = await transaction.get(doc(firestore, 'games', gameId))
   if (!snapshot.exists()) throw new Error('Jogo não encontrado.')
@@ -1600,9 +1602,13 @@ async function readPreparedGame(transaction, firestore, gameId, candidates, subm
   const details = normalizeMatchDetails(submitted ? { ...game, venue: submitted.venue, venueArea: submitted.venueArea, vestA: submitted.vestA, vestB: submitted.vestB, durationMinutes: submitted.durationMinutes ?? game.durationMinutes } : game)
   const teamFor = (side) => candidates.docs.find((item) => item.id === game[`teamId${side}`]) || candidates.docs.find((item) => item.data().sportId === game.sportId && item.data().nome === game[`time${side}`])
   const selectedTeams = [teamFor('A'), teamFor('B')]
-  await Promise.all(selectedTeams.filter(Boolean).map((team) => transaction.get(team.ref)))
-  const rosters = await Promise.all(selectedTeams.map(async (team) => team ? (await getDocs(collection(firestore, 'teams', team.id, 'players'))).docs.map((item) => ({ ...item.data(), id: item.id })) : []))
-  const discipline = Object.fromEntries(await Promise.all(selectedTeams.map(async (team, index) => [index ? 'B' : 'A', team ? (await getDocs(teamDisciplineQuery(firestore, team.id))).docs.map((item) => ({ ...item.data(), id: item.id })) : []])))
+  const readItems = async (target) => (await readMatchCollection(transaction, target)).docs.map((item) => ({ ...item.data(), id: item.id }))
+  const [, rosters, disciplineEntries] = await Promise.all([
+    Promise.all(selectedTeams.filter(Boolean).map((team) => transaction.get(team.ref))),
+    Promise.all(selectedTeams.map((team) => team ? readItems(collection(firestore, 'teams', team.id, 'players')) : [])),
+    Promise.all(selectedTeams.map(async (team, index) => [index ? 'B' : 'A', team ? await readItems(teamDisciplineQuery(firestore, team.id)) : []])),
+  ])
+  const discipline = Object.fromEntries(disciplineEntries)
   const sides = submitted?.sides || Object.fromEntries(['A', 'B'].map((side) => [side, {
     status: previous?.[side]?.status || validSummary?.[`team${side}`] || 'pending',
     players: Object.fromEntries((previous?.[side]?.players || []).map((player) => [player.id, player.status])),
@@ -1621,8 +1627,9 @@ async function readPreparedGame(transaction, firestore, gameId, candidates, subm
 
 export async function saveGamePreparation(gameId, preparation) {
   const firestore = ensureDb()
-  const candidates = await getDocs(collection(firestore, 'teams'))
+  const teams = collection(firestore, 'teams')
   await runTransaction(firestore, async (transaction) => {
+    const candidates = await readMatchCollection(transaction, teams)
     const item = await readPreparedGame(transaction, firestore, gameId, candidates, preparation)
     transaction.set(doc(firestore, 'games', gameId, 'documents', 'attendance'), item.attendance)
     transaction.update(doc(firestore, 'games', gameId), item.fields)
@@ -1642,10 +1649,15 @@ async function startSelectedGames(gameIds, submissions, requirePrepared) {
   if (!Array.isArray(gameIds) || !gameIds.length || gameIds.length > 12 || gameIds.some((id) => typeof id !== 'string' || !id)) throw new Error('Selecione entre 1 e 12 partidas preparadas para iniciar.')
   const idsToStart = [...new Set(gameIds)]
   const firestore = ensureDb()
-  const [activeSnapshot, candidates] = await Promise.all([getDocs(query(collection(firestore, 'games'), where('liveStatus', '==', MATCH_STATE.LIVE))), getDocs(collection(firestore, 'teams'))])
+  const activeGames = query(collection(firestore, 'games'), where('liveStatus', '==', MATCH_STATE.LIVE))
+  const teams = collection(firestore, 'teams')
   await runTransaction(firestore, async (transaction) => {
     const guardRef = doc(firestore, 'operations', 'liveMatches')
-    const guard = await transaction.get(guardRef)
+    const [activeSnapshot, candidates, guard] = await Promise.all([
+      readMatchCollection(transaction, activeGames),
+      readMatchCollection(transaction, teams),
+      transaction.get(guardRef),
+    ])
     const ids = [...new Set([...(guard.exists() && Array.isArray(guard.data().gameIds) ? guard.data().gameIds : []), ...activeSnapshot.docs.map((item) => item.id)])].filter((id) => typeof id === 'string' && !idsToStart.includes(id))
     const active = (await Promise.all(ids.map((id) => transaction.get(doc(firestore, 'games', id))))).filter((item) => item.exists() && getMatchState(item.data()) === MATCH_STATE.LIVE).map((item) => normalizeGame(item.id, item.data()))
     const prepared = []
@@ -1653,7 +1665,10 @@ async function startSelectedGames(gameIds, submissions, requirePrepared) {
     const allLive = [...active, ...prepared.map(({ game }) => ({ ...game, status: GAME_STATUS.CLOSED, liveStatus: MATCH_STATE.LIVE }))]
     for (const item of prepared) {
       const blocked = matchStartChecklist(item.game, { games: allLive, attendance: item.attendance }).filter((check) => !check.done)
-      if (blocked.length) throw new Error(`${item.game.timeA} × ${item.game.timeB}: ${blocked.map((check) => check.label).join('; ')}. Nenhuma partida foi iniciada.`)
+      if (blocked.length) {
+        const reasons = blocked.flatMap((check) => check.id === 'conflicts' ? check.conflicts.map(liveStartConflictMessage) : [`${check.label}.`])
+        throw new Error(`${item.game.timeA} × ${item.game.timeB}. ${reasons.join(' ')} Nenhuma partida foi iniciada.`)
+      }
       item.profile = await matchProfile(transaction, firestore, item.raw, true)
     }
     transaction.set(guardRef, { gameIds: [...active.map((item) => item.id), ...idsToStart], updatedAt: serverTimestamp() })

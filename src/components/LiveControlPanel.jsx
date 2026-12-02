@@ -47,7 +47,7 @@ export default function LiveControlPanel({ games, conflictGames = games, teams, 
         <div className="form-actions"><a className="btn btn-primary" href="/#placar" target="_blank" rel="noreferrer">Abrir placar para TV ↗</a><button className="btn btn-outline" type="button" onClick={() => onNavigate('tv')}>Abrir modo TV</button></div>
       </div>
       <ScoreboardSelector games={conflictGames} disabled={disabled} />
-      <PreparedMatches games={games} teams={teams} disabled={disabled} sport={sport} />
+      <PreparedMatches games={games} conflictGames={conflictGames} teams={teams} disabled={disabled} sport={sport} />
       <div className="live-start-panel">
         <label>Filtrar esporte<select value={sport} onChange={(event) => { setSport(event.target.value); setSelectedGame('') }}><option value="">Todos os esportes</option>{sports.map((item) => <option value={item.id} key={item.id}>{item.nome}</option>)}</select></label>
         <label>Partida para iniciar<select value={selected?.id || ''} onChange={(event) => setSelectedGame(event.target.value)} disabled={disabled}><option value="">Selecione uma partida</option>{scheduled.map((game) => <option value={game.id} key={game.id} disabled={Boolean(game.seedLabelA || game.seedLabelB)}>{game.esporteNome} · {game.timeA} × {game.timeB} · {formatDateTime(game.dataHora)}{game.seedLabelA || game.seedLabelB ? ' (participantes a definir)' : ''}</option>)}</select></label>

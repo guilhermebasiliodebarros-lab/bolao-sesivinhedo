@@ -2,7 +2,7 @@ import { getMatchState, MATCH_STATE } from './match.js'
 import { hasConfirmedTeams } from './attendance.js'
 import { normalizeFilterText } from './game.js'
 import { VEST_COLORS } from './sportRules.js'
-import { venuesOverlap, venueKey } from './matchVenue.js'
+import { matchVenueLabel, venuesOverlap, venueKey } from './matchVenue.js'
 import { attendanceTeamKey } from './attendance.js'
 import { suspendedPlayers } from './discipline.js'
 
@@ -15,6 +15,10 @@ export function liveStartConflicts(candidate, games = []) {
     if ([game.teamIdA, game.teamIdB].some((id) => id && [candidate.teamIdA, candidate.teamIdB].includes(id)) || (game.sportId === candidate.sportId && [game.timeA, game.timeB].some((name) => name && [candidate.timeA, candidate.timeB].map(key).includes(key(name))))) reasons.push('Equipe em outra partida')
     return reasons.length ? [{ game, reasons }] : []
   })
+}
+export function liveStartConflictMessage({ game, reasons }) {
+  const venue = matchVenueLabel(game)
+  return `${reasons.join(' · ')}. ${game.timeA} × ${game.timeB} está ao vivo${venue ? ` em ${venue}` : ''}.`
 }
 export function matchStartChecklist(game, { games = [], attendance = null, discipline = {} } = {}) {
   const conflicts = liveStartConflicts(game, games)
