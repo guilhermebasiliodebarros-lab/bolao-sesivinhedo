@@ -20,8 +20,8 @@ import { watchGames, watchSnapshot as onSnapshot } from './realtime.js'
 import { trackWrite } from './pendingWrites.js'
 import { asNumberOrNull, toDate } from '../utils/format.js'
 import { requestServerRecalculation } from './serverService.js'
-import { hasFinalScore } from '../utils/scoring.js'
-import { getMatchState, getMatchCondition, getMatchOutcome, MATCH_STATE } from '../utils/match.js'
+import { getMatchState, getMatchCondition, MATCH_STATE } from '../utils/match.js'
+import { hasGroupProgression, planMatchProgression } from '../utils/matchProgression.js'
 import { normalizeMatchReportInput } from '../utils/matchReport.js'
 import { eventDate } from '../utils/tvSchedule.js'
 import { clockRevision, matchClockValue, stoppedMatchClock } from '../utils/matchClock.js'
@@ -41,7 +41,7 @@ import { normalizeScoreboardSelection, validScoreboardGameIds } from '../utils/s
 import { isMatchPrepared, matchStartChecklist, matchStartMessages, matchStartSummary, preparationKey } from '../utils/matchStart.js'
 import { normalizePlayerInput } from '../utils/player.js'
 import { normalizeDisciplineInput, publicCardEvent } from '../utils/discipline.js'
-import { sourceParticipant, thirdPlaceParticipants, thirdPlaceSemifinals } from '../utils/thirdPlace.js'
+import { thirdPlaceParticipants, thirdPlaceSemifinals } from '../utils/thirdPlace.js'
 import { bracketScheduleConflicts } from '../utils/bracketSchedule.js'
 import { canEditPrediction, predictionsLockedByMatch } from '../utils/predictionAvailability.js'
 import { calendarCandidate, calendarConflictSignature, calendarConflicts, calendarFingerprint } from '../utils/visualSchedule.js'
@@ -120,81 +120,7 @@ function sortByName(a, b) {
   return String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR')
 }
 
-function getGroupSeedLabel(position, groupName) {
-  return `${position}o ${groupName}`
-}
-
-export function calculateGroupStandings(games) {
-  const standings = new Map()
-
-  const ensureTeam = (teamName) => {
-    if (!standings.has(teamName)) {
-      standings.set(teamName, {
-        nome: teamName,
-        pontos: 0,
-        jogos: 0,
-        vitorias: 0,
-        empates: 0,
-        derrotas: 0,
-        golsPro: 0,
-        golsContra: 0,
-        saldo: 0,
-      })
-    }
-
-    return standings.get(teamName)
-  }
-
-  games.forEach((game) => {
-    const teamA = ensureTeam(game.timeA)
-    const teamB = ensureTeam(game.timeB)
-
-    const outcome = getMatchOutcome(game)
-    if (!outcome) {
-      return
-    }
-
-    teamA.jogos += 1
-    teamB.jogos += 1
-    if (hasFinalScore(game)) {
-      teamA.golsPro += game.placarA
-      teamA.golsContra += game.placarB
-      teamB.golsPro += game.placarB
-      teamB.golsContra += game.placarA
-    }
-
-    if (outcome === 'A') {
-      teamA.pontos += getSportProfile(game).winPoints
-      teamB.pontos += getSportProfile(game).lossPoints
-      teamA.vitorias += 1
-      teamB.derrotas += 1
-    } else if (outcome === 'B') {
-      teamB.pontos += getSportProfile(game).winPoints
-      teamA.pontos += getSportProfile(game).lossPoints
-      teamB.vitorias += 1
-      teamA.derrotas += 1
-    } else {
-      teamA.pontos += getSportProfile(game).drawPoints
-      teamB.pontos += getSportProfile(game).drawPoints
-      teamA.empates += 1
-      teamB.empates += 1
-    }
-
-    teamA.saldo = teamA.golsPro - teamA.golsContra
-    teamB.saldo = teamB.golsPro - teamB.golsContra
-  })
-
-  return [...standings.values()].sort((a, b) => {
-    return (
-      b.pontos - a.pontos ||
-      b.vitorias - a.vitorias ||
-      b.saldo - a.saldo ||
-      b.golsPro - a.golsPro ||
-      a.nome.localeCompare(b.nome, 'pt-BR')
-    )
-  })
-}
-
+export { calculateGroupStandings } from '../utils/matchProgression.js'
 export { canEditPrediction }
 
 export function isRankingProfile(profile) {
@@ -1373,23 +1299,27 @@ async function matchProfile(transaction, firestore, game, refresh = false) {
   return getSportProfile({ ...game, ...(sport?.exists() ? sport.data() : {}) })
 }
 
-async function loadProgressionRefs(firestore, gameId) {
-  const source = await getDoc(doc(firestore, 'games', gameId))
-  if (!source.exists()) throw new Error('Jogo não encontrado.')
-  const game = source.data()
-  if (game.deletionPending) throw new Error('Esta partida está em exclusão. Aguarde a conclusão.')
-  const results = await Promise.all([
-    getDocs(query(collection(firestore, 'games'), where('sourceGameIdA', '==', gameId))),
-    getDocs(query(collection(firestore, 'games'), where('sourceGameIdB', '==', gameId))),
-    ...(game.stageType === 'group' && game.tournamentId ? [getDocs(query(collection(firestore, 'games'), where('tournamentId', '==', game.tournamentId)))] : []),
-  ])
-  return [...new Map(results.flatMap((result) => result.docs).filter((item) => item.id !== gameId && (item.data().stageType !== 'group')).map((item) => [item.id, item.ref])).values()]
-}
+const readMatchCollection = (transaction, target) => transaction.getFromSnapshot?.(target) ?? getDocs(target)
 
-async function readProgressionGames(transaction, refs) {
-  const games = (await Promise.all(refs.map((ref) => transaction.get(ref)))).filter((item) => item.exists())
-  if (games.some((item) => [MATCH_STATE.LIVE, MATCH_STATE.FINISHED].includes(getMatchState(item.data())))) throw new Error('A próxima fase já começou. Corrija primeiro as partidas seguintes antes de alterar este resultado.')
-  return games
+async function writeMatchProgression(transaction, firestore, source, options) {
+  const games = collection(firestore, 'games')
+  const filters = hasGroupProgression(source) ? [where('tournamentId', '==', source.tournamentId)] : [
+    where('sourceGameIdA', '==', source.id),
+    where('sourceGameIdB', '==', source.id),
+  ]
+  const results = await Promise.all(filters.map((filter) => readMatchCollection(transaction, query(games, filter))))
+  const refs = new Map(results.flatMap((result) => result.docs).map((item) => [item.id, item.ref]))
+  if (source.nextGameId && !refs.has(source.nextGameId)) refs.set(source.nextGameId, doc(firestore, 'games', source.nextGameId))
+  refs.delete(source.id)
+  const snapshots = await Promise.all([...refs.values()].map((ref) => transaction.get(ref)))
+  const related = snapshots.filter((item) => item.exists()).map((item) => normalizeGame(item.id, item.data()))
+  const { changes } = planMatchProgression(source, related, options)
+
+  const updates = new Map()
+  for (const { game, fields } of changes) updates.set(game.id, { ...updates.get(game.id), ...fields })
+  for (const [id, fields] of updates) {
+    transaction.update(refs.get(id), { ...fields, preparation: null, updatedAt: serverTimestamp() })
+  }
 }
 
 export async function changeMatchCondition({ gameId, action, reason, winnerSide, placarA, placarB, dataHora, reopenPredictions = false, user }) {
@@ -1398,8 +1328,7 @@ export async function changeMatchCondition({ gameId, action, reason, winnerSide,
   if (message.length < 3 || message.length > 500) throw new Error('Informe um motivo de 3 a 500 caracteres.')
   const firestore = ensureDb()
   const gameRef = doc(firestore, 'games', gameId)
-  const refs = action === 'walkover' ? await loadProgressionRefs(firestore, gameId) : []
-  const updated = await runTransaction(firestore, async (transaction) => {
+  await runTransaction(firestore, async (transaction) => {
     const snapshot = await transaction.get(gameRef)
     if (snapshot.exists() && snapshot.data().deletionPending) throw new Error('Esta partida está em exclusão. Aguarde a conclusão.')
     if (!snapshot.exists()) throw new Error('Jogo não encontrado.')
@@ -1416,7 +1345,6 @@ export async function changeMatchCondition({ gameId, action, reason, winnerSide,
       if (!['A', 'B'].includes(winnerSide)) throw new Error('Selecione a equipe vencedora do W.O.')
       if (!game.timeA || !game.timeB || game.seedLabelA || game.seedLabelB) throw new Error('Defina os dois participantes antes de registrar W.O.')
       const profile = await matchProfile(transaction, firestore, raw)
-      await readProgressionGames(transaction, refs)
       let scores = [null, null]
       if (String(placarA ?? '').trim() || String(placarB ?? '').trim()) {
         scores = validateSportScores(profile, placarA, placarB, { final: true })
@@ -1427,11 +1355,10 @@ export async function changeMatchCondition({ gameId, action, reason, winnerSide,
       Object.assign(fields, { matchCondition: action === 'postpone' ? 'postponed' : 'cancelled', status: GAME_STATUS.CLOSED, liveStatus: action === 'postpone' ? MATCH_STATE.POSTPONED : MATCH_STATE.CANCELLED, walkoverWinner: '' })
     }
     if (action !== 'reschedule') fields.clock = stoppedMatchClock(game, new Date())
+    if (action === 'walkover') await writeMatchProgression(transaction, firestore, { ...game, ...fields })
     transaction.update(gameRef, fields)
     queueScheduleNotice(transaction, [[game, { ...game, ...fields }]])
-    return { ...game, ...fields }
   })
-  if (action === 'walkover') await advanceCompletedMatch(firestore, updated)
   await recalculateScores()
 }
 
@@ -1525,36 +1452,24 @@ export async function closeGame(gameId) {
 export async function reopenGame(gameId, { expectedScoreRevision } = {}) {
   const firestore = ensureDb()
   const gameRef = doc(firestore, 'games', gameId)
-  const progressionRefs = await loadProgressionRefs(firestore, gameId)
   await runTransaction(firestore, async (transaction) => {
     const snapshot = await transaction.get(gameRef)
     if (snapshot.exists() && snapshot.data().deletionPending) throw new Error('Esta partida está em exclusão. Aguarde a conclusão.')
     if (!snapshot.exists()) throw new Error('Jogo não encontrado.')
     const game = normalizeGame(snapshot.id, snapshot.data())
-    if (expectedScoreRevision != null && (getMatchState(game) !== MATCH_STATE.FINISHED || expectedScoreRevision !== scoreRevision(game))) {
+    const finished = getMatchState(game) === MATCH_STATE.FINISHED
+    const predictionsLocked = predictionsLockedByMatch(game)
+    if (expectedScoreRevision != null && (!finished || expectedScoreRevision !== scoreRevision(game))) {
       throw new Error('O placar mudou. Confira a atualização antes de reabrir o resultado.')
     }
-    if (!Number.isFinite(eventDate(game.dataHora).getTime())) {
+    if (!predictionsLocked && !Number.isFinite(eventDate(game.dataHora).getTime())) {
       throw new Error('Defina a data e o horário em Editar jogo antes de abrir os palpites.')
     }
     if (getMatchState(snapshot.data()) === MATCH_STATE.LIVE) {
       throw new Error('Encerre a partida ao vivo antes de reabrir os palpites.')
     }
     if (['postponed', 'cancelled'].includes(getMatchCondition(snapshot.data()))) throw new Error('Use Reagendar na situação da partida para definir o novo horário.')
-    const dependentGames = await readProgressionGames(transaction, progressionRefs)
-    if (normalizeStatus(snapshot.data().status) === GAME_STATUS.FINISHED) dependentGames.forEach((dependent) => {
-      const data = dependent.data()
-      const fields = {}
-      for (const side of ['A', 'B']) {
-        if (data[`sourceGameId${side}`] === gameId || (snapshot.data().stageType === 'group' && data[`qualifierGroup${side}`] === snapshot.data().groupName)) {
-          fields[`time${side}`] = 'A definir'
-          fields[`teamId${side}`] = ''; fields[`turma${side}`] = ''
-          fields[`seedLabel${side}`] = data[`qualifierSeed${side}`] || (data[`sourceOutcome${side}`] === 'loser' ? 'Perdedor da semifinal' : 'Vencedor da partida anterior')
-        }
-      }
-      if (Object.keys(fields).length) transaction.update(dependent.ref, { ...fields, updatedAt: serverTimestamp() })
-    })
-    const predictionsLocked = predictionsLockedByMatch(game)
+    if (finished) await writeMatchProgression(transaction, firestore, game, { reopening: true })
     transaction.update(gameRef, {
       status: predictionsLocked ? GAME_STATUS.CLOSED : GAME_STATUS.OPEN,
       predictionsLocked,
@@ -1582,8 +1497,6 @@ export async function reopenGame(gameId, { expectedScoreRevision } = {}) {
 
   await recalculateScores()
 }
-
-const readMatchCollection = (transaction, target) => transaction.getFromSnapshot?.(target) ?? getDocs(target)
 
 async function readPreparedGame(transaction, firestore, gameId, candidates, submitted = null, requirePrepared = false) {
   const snapshot = await transaction.get(doc(firestore, 'games', gameId))
@@ -1819,39 +1732,6 @@ export async function updateLiveScore({ gameId, placarA, placarB, setScores, tie
   })
 }
 
-async function advanceGroupQualifiers(firestore, game) {
-  if (game?.stageType !== 'group' || !game.tournamentId || !game.groupName) {
-    return
-  }
-
-  const groupGamesSnapshot = await getDocs(query(collection(firestore, 'games'), where('tournamentId', '==', game.tournamentId)))
-  const groupGames = groupGamesSnapshot.docs
-    .map((item) => normalizeGame(item.id, item.data()))
-    .filter((item) => item.stageType === 'group' && item.groupName === game.groupName && item.sportId === game.sportId && getGameShift(item) === getGameShift(game))
-
-  if (!groupGames.length || groupGames.some((item) => !getMatchOutcome(item))) {
-    return
-  }
-
-  const standings = calculateGroupStandings(groupGames)
-  const batch = writeBatch(firestore)
-  let updates = 0
-  for (const nextGameDoc of groupGamesSnapshot.docs) {
-    const nextGame = normalizeGame(nextGameDoc.id, nextGameDoc.data())
-    if (nextGame.stageType === 'group' || nextGame.sportId !== game.sportId || getGameShift(nextGame) !== getGameShift(game)) continue
-    const fields = {}
-    for (const [index, team] of standings.entries()) for (const side of ['A', 'B']) {
-      const seedLabel = getGroupSeedLabel(index + 1, game.groupName)
-      if ((nextGame[`qualifierSeed${side}`] || nextGame[`seedLabel${side}`]) !== seedLabel) continue
-      const appearance = groupGames.find((match) => ['A', 'B'].some((slot) => match[`time${slot}`] === team.nome))
-      const sourceSide = appearance?.timeA === team.nome ? 'A' : 'B'
-      Object.assign(fields, { [`time${side}`]: team.nome, [`teamId${side}`]: appearance?.[`teamId${sourceSide}`] || '', [`turma${side}`]: appearance?.[`turma${sourceSide}`] || '', [`seedLabel${side}`]: '', [`qualifierGroup${side}`]: game.groupName, [`qualifierSeed${side}`]: seedLabel })
-    }
-    if (Object.keys(fields).length) { batch.update(nextGameDoc.ref, { ...fields, preparation: null, updatedAt: serverTimestamp() }); updates++ }
-  }
-  if (updates) await batch.commit()
-}
-
 export async function finalizeGame({ gameId, placarA, placarB, user, setScores, tieBreak, expectedScoreRevision, force = false, forceReason = '' }) {
   const reason = String(forceReason).trim()
   if (force && (reason.length < 3 || reason.length > 300)) throw new Error('Informe o motivo do encerramento forçado, com 3 a 300 caracteres.')
@@ -1860,18 +1740,17 @@ export async function finalizeGame({ gameId, placarA, placarB, user, setScores, 
   const gameRef = doc(firestore, 'games', gameId)
   const closureRef = force ? doc(collection(firestore, 'games', gameId, 'events')) : null
   const selectionRef = force ? doc(firestore, 'broadcastSettings', 'scoreboard') : null
-  const progressionRefs = await loadProgressionRefs(firestore, gameId)
-  const { game, finalA, finalB, decider } = await runTransaction(firestore, async (transaction) => {
+  await runTransaction(firestore, async (transaction) => {
     const snapshot = await transaction.get(gameRef)
     if (!snapshot.exists()) throw new Error('Jogo não encontrado.')
     const current = normalizeGame(snapshot.id, snapshot.data())
+    if (current.deletionPending) throw new Error('Esta partida está em exclusão. Aguarde a conclusão.')
     if (getMatchCondition(current) !== 'normal') throw new Error('Use Situação da partida para tratar adiamento, cancelamento ou W.O.')
     if (current.status === GAME_STATUS.OPEN) throw new Error('Inicie a partida ou encerre os palpites antes de finalizar.')
     if (force && getMatchState(current) !== MATCH_STATE.LIVE) throw new Error('O encerramento forçado só está disponível para uma partida ao vivo.')
     if (expectedScoreRevision != null && expectedScoreRevision !== scoreRevision(current)) throw new Error('O placar mudou. Confira o placar atual antes de encerrar.')
     if (!force && (current.currentSet?.a || current.currentSet?.b)) throw new Error('Encerre o set em andamento antes de finalizar a partida.')
     const profile = await matchProfile(transaction, firestore, snapshot.data())
-    await readProgressionGames(transaction, progressionRefs)
     const selected = force ? await transaction.get(selectionRef) : null
     const [finalA, finalB] = validateSportScores(profile, placarA, placarB, { final: true })
     const partials = finalSetScores(profile, finalA, finalB, setScores ?? current.setScores, { force })
@@ -1881,6 +1760,9 @@ export async function finalizeGame({ gameId, placarA, placarB, user, setScores, 
     const scoreChanged = recordedA !== finalA || recordedB !== finalB
     const partialsChanged = JSON.stringify(partials) !== JSON.stringify(current.setScores)
     const actor = user?.uid || auth?.currentUser?.uid || null
+    await writeMatchProgression(transaction, firestore, {
+      ...current, ...profile, placarA: finalA, placarB: finalB, tieBreak: decider, status: GAME_STATUS.FINISHED,
+    })
     if (force) {
       transaction.set(closureRef, { type: 'forced-closure', reason, before: snapshot.data(), finalScore: { a: finalA, b: finalB }, createdAt: serverTimestamp(), createdBy: actor })
       if (selected.exists()) {
@@ -1914,34 +1796,8 @@ export async function finalizeGame({ gameId, placarA, placarB, user, setScores, 
       finalizadoPor: actor,
       updatedAt: serverTimestamp(),
     })
-    return { game: current, finalA, finalB, decider }
   })
-  await advanceCompletedMatch(firestore, { ...game, placarA: finalA, placarB: finalB, tieBreak: decider, status: GAME_STATUS.FINISHED })
   await recalculateScores()
-}
-
-async function advanceCompletedMatch(firestore, game) {
-  const gameId = game.id
-  if (sourceParticipant(game)) {
-    const [slotASnapshot, slotBSnapshot] = await Promise.all([
-      getDocs(query(collection(firestore, 'games'), where('sourceGameIdA', '==', gameId))),
-      getDocs(query(collection(firestore, 'games'), where('sourceGameIdB', '==', gameId))),
-    ])
-    const batch = writeBatch(firestore)
-
-    for (const [side, snapshot] of [['A', slotASnapshot], ['B', slotBSnapshot]]) snapshot.forEach((nextGameDoc) => {
-      const target = nextGameDoc.data()
-      if (target.sportId !== game.sportId || (target.tournamentId || '') !== (game.tournamentId || '') || getGameShift(target) !== getGameShift(game)) return
-      const participant = sourceParticipant(game, target[`sourceOutcome${side}`])
-      batch.update(nextGameDoc.ref, { [`time${side}`]: participant.name, [`teamId${side}`]: participant.teamId, [`turma${side}`]: participant.turma, [`seedLabel${side}`]: '', preparation: null, updatedAt: serverTimestamp() })
-    })
-
-    if (!slotASnapshot.empty || !slotBSnapshot.empty) {
-      await batch.commit()
-    }
-  }
-
-  await advanceGroupQualifiers(firestore, game)
 }
 
 export async function createThirdPlaceGame({ semifinalIds, dataHora }) {

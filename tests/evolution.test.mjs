@@ -60,10 +60,18 @@ test('result correction previews pool points, shared positions, group standings 
   assert.deepEqual(impact.ranking.map((row) => [row.id, row.beforePoints, row.afterPoints, row.beforePosition, row.afterPosition]), [['v', 0, 2, 2, 1], ['u', 2, 0, 1, 2]])
   assert.equal(impact.standings.find((row) => row.team === '9º B').afterPoints, 3)
   assert.equal(impact.nextMatches[0].after, '9º B')
-  assert.equal(impact.blocked, false)
+  assert.equal(impact.preservesBracket, false)
   assert.deepEqual(data, copy)
   assert.throws(() => buildResultImpact(data, game.id, { placarA: 0, placarB: 1, expectedScoreRevision: 1 }), /placar mudou/)
-  assert.equal(buildResultImpact({ ...data, games: [game, { ...next, status: 'encerrado', liveStatus: 'live' }] }, game.id, { placarA: 0, placarB: 1 }).blocked, true)
+  const liveData = { ...data, games: [game, { ...next, status: 'encerrado', liveStatus: 'live' }] }
+  const correction = buildResultImpact(liveData, game.id, { placarA: 0, placarB: 1 })
+  const reopening = buildResultImpact(liveData, game.id, { status: 'encerrado' })
+  assert.equal(correction.preservesBracket, true)
+  assert.equal(correction.afterWinner, '9º B')
+  assert.deepEqual(correction.nextMatches, [])
+  assert.equal(reopening.preservesBracket, true)
+  assert.equal(reopening.afterWinner, 'Sem resultado')
+  assert.deepEqual(reopening.nextMatches, [])
 })
 
 test('reopening removes awarded points and dependent slots; incomplete groups do not promise qualification', () => {
@@ -71,7 +79,7 @@ test('reopening removes awarded points and dependent slots; incomplete groups do
   const candidate = { status: 'encerrado', expectedScoreRevision: game.scoreRevision }
   const impact = buildResultImpact(data, game.id, candidate)
   assert.equal(impact.reopening, true)
-  assert.equal(impact.blocked, false)
+  assert.equal(impact.preservesBracket, false)
   assert.equal(impact.afterWinner, 'Sem resultado')
   assert.equal(impact.nextMatches[0].after, 'A definir')
   assert.equal(impact.ranking.find((row) => row.id === 'u').afterPoints, 0)

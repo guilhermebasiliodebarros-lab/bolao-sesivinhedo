@@ -77,7 +77,7 @@ function MatchConditionForm({ game, games, teams, user, onSaved }) {
     : action === 'postpone' ? 'A partida sai dos jogos ao vivo e dos próximos jogos. Os palpites ficam bloqueados até a organização reagendar.'
       : action === 'cancel' ? 'A partida será identificada como cancelada, sem pontuar na classificação. Os palpites ficam anulados e o jogo sai da agenda de próximos jogos.'
         : `Novo horário em ${formatDateTime(date)}. ${reopenPredictions ? 'A organização aceitará palpites até iniciar a partida.' : 'Os palpites continuarão bloqueados.'}${game.startedAt ? ' Ao retomar, o placar parcial será preservado.' : ''}`
-  if (finished) return <div className="alert">Esta partida já tem resultado final. Para corrigir a situação, reabra o resultado pela lista de jogos. A correção fica bloqueada se a próxima fase já começou.</div>
+  if (finished) return <div className="alert">Para corrigir a situação desta partida, escolha Reabrir resultado na lista de jogos.</div>
   return <form className="match-condition-form" onSubmit={async (event) => {
     event.preventDefault()
     if (!review) { setReview(true); return }

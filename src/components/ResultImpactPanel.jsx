@@ -20,7 +20,7 @@ export default function ResultImpactPanel({ game, candidate, onReady }) {
     try { return { impact: buildResultImpact(data, game.id, candidate) } }
     catch (requestError) { return { error: requestError.message } }
   }, [allLoaded, data, game.id, candidate])
-  const ready = Boolean(result?.impact && !result.impact.blocked && !error)
+  const ready = Boolean(result?.impact && !error)
   useEffect(() => { onReady?.(ready) }, [ready, onReady])
   if (error || result?.error) return <p className="alert alert-error" role="alert">Não foi possível conferir a prévia. {error || result?.error}</p>
   if (!allLoaded) return <p className="impact-loading" role="status">Conferindo o impacto no ranking e no campeonato…</p>
@@ -35,7 +35,7 @@ export default function ResultImpactPanel({ game, candidate, onReady }) {
       <div className="impact-summary"><span><strong>{impact.ranking.length}</strong> participantes com mudança</span><span><strong>{impact.standings.length}</strong> equipes com alteração na tabela</span><span><strong>{impact.nextMatches.length}</strong> vagas do chaveamento alteradas</span></div>
       <p>Resultado: <strong>{impact.beforeWinner}</strong> → <strong>{impact.afterWinner}</strong></p>
     </>}
-    {impact.blocked ? <p className="alert alert-error" role="alert">A próxima fase já começou. Confira as partidas seguintes antes de {reopening ? 'reabrir a partida' : 'corrigir este resultado'}.</p> : null}
+    {impact.preservesBracket ? <p className="alert" role="status">O chaveamento já em uso será preservado.</p> : null}
     {impact.ranking.length ? <details open={!reopening}><summary>Classificação dos professores{reopening ? ` (${impact.ranking.length})` : ''}</summary><div className="impact-table-scroll"><table><thead><tr><th>Participante</th><th>Pontos</th><th>Posição</th></tr></thead><tbody>{impact.ranking.map((row) => <tr key={row.id}><th scope="row">{row.nome}</th><td>{formatPoints(row.beforePoints)} → <strong>{formatPoints(row.afterPoints)}</strong></td><td>{row.beforePosition}º → <strong>{row.afterPosition}º</strong></td></tr>)}</tbody></table></div></details> : null}
     {!reopening && !impact.ranking.length ? <p>Nenhuma mudança nos pontos ou posições dos professores.</p> : null}
     {impact.standings.length ? <details><summary>Classificação das equipes{reopening ? ` (${impact.standings.length})` : ''}</summary><div className="impact-table-scroll"><table><thead><tr><th>Equipe / grupo</th><th>Pontos</th><th>Posição</th></tr></thead><tbody>{impact.standings.map((row) => <tr key={`${row.group}:${row.team}`}><th scope="row">{row.team}<small>{row.group}</small></th><td>{row.beforePoints} → {row.afterPoints}</td><td>{row.beforePosition}º → {row.afterPosition}º</td></tr>)}</tbody></table></div></details> : null}

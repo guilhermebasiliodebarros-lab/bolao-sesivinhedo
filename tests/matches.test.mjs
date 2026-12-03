@@ -557,7 +557,7 @@ function seedSemifinals() {
   for (const id of ['s1', 's2']) documents.set(`games/${id}`, { ...documents.get(`games/${id}`), status: 'encerrado' })
 }
 
-test('third place is created once, routes losers and identities while final routes winners, and reopening clears both paths', async () => {
+test('reopening a semifinal clears unused winner and loser slots and preserves both after one match starts', async () => {
   seedSemifinals()
   const args = { semifinalIds: ['s1', 's2'], dataHora: '2099-11-06T13:00', limitePalpites: '2099-11-06T12:00' }
   await assert.rejects(createThirdPlaceGame({ ...args, dataHora: '2099-11-06T12:15' }), /posterior/)
@@ -581,8 +581,14 @@ test('third place is created once, routes losers and identities while final rout
   await closeGame('s1')
   await finalizeGame({ gameId: 's1', placarA: 0, placarB: 2 })
   assert.equal(game(id).timeA, 'Azul')
-  documents.set(`games/${id}`, { ...documents.get(`games/${id}`), status: 'encerrado', liveStatus: 'live' })
-  await assert.rejects(reopenGame('s1'), /próxima fase já começou/)
+  documents.set(`games/${id}`, { ...documents.get(`games/${id}`), status: 'encerrado', liveStatus: 'live', liveScoreA: 1 })
+  const nextMatches = ['final', id].map((target) => structuredClone(documents.get(`games/${target}`)))
+  await reopenGame('s1', { expectedScoreRevision: game('s1').scoreRevision })
+  assert.equal(game('s1').placarA, null)
+  assert.equal(game('s1').predictionsLocked, true)
+  await finalizeGame({ gameId: 's1', placarA: 3, placarB: 2 })
+  assert.equal(game('s1').placarA, 3)
+  assert.deepEqual(['final', id].map((target) => documents.get(`games/${target}`)), nextMatches)
 })
 
 test('adding third place after semis finished fills their losers immediately and does not change original fixtures', async () => {
@@ -608,17 +614,26 @@ test('group qualification preserves team identities for semifinal rosters and la
   assert.equal(game('semi').seedLabelA, '')
 })
 
-test('correcting a completed group changes already assigned qualifiers before the next phase starts', async () => {
+test('a group correction updates unused seeds and preserves the bracket once a group seed is used', async () => {
   documents.set('games/one', { ...original, turno: 'manha', status: 'encerrado', stageType: 'group', groupName: 'Grupo A', tournamentId: 'cup', teamIdA: 'azul', teamIdB: 'branco' })
-  documents.set('games/semi', { ...original, turno: 'manha', stageType: 'knockout', fase: 'Semifinal', tournamentId: 'cup', timeA: '1o Grupo A', seedLabelA: '1o Grupo A', timeB: '2o Grupo A', seedLabelB: '2o Grupo A' })
+  const knockout = { ...original, turno: 'manha', stageType: 'knockout', fase: 'Semifinal', tournamentId: 'cup', timeB: 'Verde' }
+  documents.set('games/semi-a', { ...knockout, timeA: '1o Grupo A', seedLabelA: '1o Grupo A' })
+  documents.set('games/semi-b', { ...knockout, timeA: '2o Grupo A', seedLabelA: '2o Grupo A' })
+  documents.set('games/other', { ...knockout, timeA: 'Vermelho', qualifierSeedA: '1o Grupo B', status: 'encerrado', liveStatus: 'live' })
   await finalizeGame({ gameId: 'one', placarA: 1, placarB: 0 })
-  assert.equal(game('semi').teamIdA, 'azul')
+  assert.equal(game('semi-a').teamIdA, 'azul')
   await finalizeGame({ gameId: 'one', placarA: 0, placarB: 1 })
-  assert.equal(game('semi').teamIdA, 'branco')
-  assert.equal(game('semi').teamIdB, 'azul')
-  documents.set('games/semi', { ...documents.get('games/semi'), status: 'encerrado', liveStatus: 'live' })
-  await assert.rejects(finalizeGame({ gameId: 'one', placarA: 3, placarB: 0 }), /próxima fase/)
-  assert.equal(game('one').placarA, 0)
+  assert.equal(game('semi-a').teamIdA, 'branco')
+  assert.equal(game('semi-b').teamIdA, 'azul')
+  documents.set('games/semi-a', { ...documents.get('games/semi-a'), status: 'encerrado', liveStatus: 'live', liveScoreA: 2 })
+  const keys = ['games/semi-a', 'games/semi-b', 'games/other']
+  const before = keys.map((key) => structuredClone(documents.get(key)))
+  await reopenGame('one', { expectedScoreRevision: game().scoreRevision })
+  assert.deepEqual(keys.map((key) => documents.get(key)), before)
+  await finalizeGame({ gameId: 'one', placarA: 3, placarB: 0, expectedScoreRevision: game().scoreRevision })
+  assert.equal(game('one').placarA, 3)
+  assert.equal(calculateGroupStandings([game()])[0].nome, 'Azul')
+  assert.deepEqual(keys.map((key) => documents.get(key)), before)
 })
 
 test('a manual final-result correction clears incompatible public scorers but preserves authors when the recorded score stays equal', async () => {
@@ -1303,13 +1318,16 @@ test('group walkovers qualify teams and reopening restores the unresolved group 
   assert.equal(documents.get('games/semi').timeA, 'A definir')
 })
 
-test('results cannot change when a dependent knockout match has already started', async () => {
-  documents.set('games/final', { ...original, sourceGameIdA: 'one', status: 'encerrado', liveStatus: 'live' })
-  await assert.rejects(changeMatchCondition({ gameId: 'one', action: 'walkover', winnerSide: 'A', reason: 'Equipe ausente' }), /próxima fase/)
-  assert.equal(game().status, 'aberto')
-  documents.set('games/one', { ...original, status: 'finalizado', placarA: 1, placarB: 0 })
-  await assert.rejects(reopenGame('one'), /próxima fase/)
-  assert.equal(game().status, 'finalizado')
+test('a finished dependent match retains its teams and result through a walkover and a result correction', async () => {
+  const final = { ...original, timeB: 'Verde', sourceGameIdA: 'one', status: 'finalizado', placarA: 3, placarB: 0 }
+  documents.set('games/final', final)
+  await changeMatchCondition({ gameId: 'one', action: 'walkover', winnerSide: 'B', reason: 'Equipe ausente' })
+  assert.equal(game().walkoverWinner, 'B')
+  await reopenGame('one', { expectedScoreRevision: game().scoreRevision })
+  assert.equal(game().matchCondition, 'normal')
+  await finalizeGame({ gameId: 'one', placarA: 0, placarB: 2 })
+  assert.deepEqual(getMatchScore(game()), [0, 2])
+  assert.deepEqual(documents.get('games/final'), final)
 })
 
 test('match report notes and rosters stay private and tied to the selected match teams', async () => {
